@@ -1,0 +1,688 @@
+"""Local policy, native artifact integrity, and OpenSSH receipt authentication."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import errno
+import hashlib
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from collections.abc import Callable, Mapping
+from concurrent.futures import Future, wait
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+from pathlib import Path, PureWindowsPath
+from threading import Lock
+from types import MappingProxyType
+from typing import Any, TypeVar
+
+from .envelope import (
+    CHALLENGE_PROFILE, GH_ACTIONS_PROFILE, SARIF_PROFILE, SCHEMA_ID, SHIFT_PROFILE, TOMBSTONE_PROFILE,
+    EnvelopeCheckResult, validate_envelope,
+)
+from .jcs import JCSError, SHA256_PATTERN, load_strict_json, sha256_bytes, signing_payload
+
+
+SSHSIG_NAMESPACE = SCHEMA_ID
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+MAX_SIGNATURE_BYTES = 64 * 1024
+ALLOWED_SSH_KEY_TYPES = frozenset({
+    "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+    "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com",
+})
+_PRINCIPAL = re.compile(r"[A-Za-z0-9_.@+-]+")
+_SUPPORT_PROFILES = frozenset({
+    "ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "drift.gate@1", "countergreen.replay@1",
+    CHALLENGE_PROFILE, TOMBSTONE_PROFILE, SHIFT_PROFILE, SARIF_PROFILE, GH_ACTIONS_PROFILE,
+})
+
+
+class TrustPolicyError(ValueError):
+    pass
+
+
+_ArtifactKey = tuple[str, tuple[str, ...]]
+_ArtifactDigest = tuple[str | None, str | None]
+_SignatureResult = tuple[bool, str, str | None]
+_CacheKey = TypeVar("_CacheKey")
+_CacheValue = TypeVar("_CacheValue")
+
+
+class VerificationCache:
+    """Share verification within one evaluation with stable artifact and verifier files."""
+
+    def __init__(self) -> None:
+        self.artifact_digests: dict[_ArtifactKey, _ArtifactDigest] = {}
+        self.sshsig_results: dict[tuple, _SignatureResult] = {}
+        self._pending_artifacts: dict[_ArtifactKey, Future[_ArtifactDigest]] = {}
+        self._pending_signatures: dict[tuple, Future[_SignatureResult]] = {}
+        self.artifact_hash_count = 0
+        self.sshsig_call_count = 0
+        self._lock = Lock()
+        self._closed = False
+        self._directory: tempfile.TemporaryDirectory[str] | None = None
+        self._signers: dict[tuple[str, str], Path] = {}
+        self._signature_seq = 0
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("verification cache is closed")
+
+    def _memoize(self, key: _CacheKey, results: dict[_CacheKey, _CacheValue],
+                 pending: dict[_CacheKey, Future[_CacheValue]], compute: Callable[[], _CacheValue]) -> _CacheValue:
+        with self._lock:
+            self._check_open()
+            if key in results:
+                return results[key]
+            future = pending.get(key)
+            leader = future is None
+            if future is None:
+                pending[key] = future = Future()
+        if not leader:
+            return future.result()
+        try:
+            result = compute()
+            with self._lock:
+                results[key] = result
+            future.set_result(result)
+            return result
+        except BaseException as exc:
+            future.set_exception(exc)
+            raise
+        finally:
+            with self._lock:
+                del pending[key]
+
+    def _signature_paths(self, principal: str, key_line: str) -> tuple[Path, Path]:
+        signer_key = (principal, key_line)
+        with self._lock:
+            if self._directory is None:
+                self._directory = tempfile.TemporaryDirectory()
+            directory = Path(self._directory.name)
+            if signer_key not in self._signers:
+                self._signers[signer_key] = _write_signer(directory, principal, key_line)
+            self._signature_seq += 1
+            return directory / f"sig-{self._signature_seq}.sig", self._signers[signer_key]
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            pending = (*self._pending_artifacts.values(), *self._pending_signatures.values())
+        # A verifier may still be using the shared allowed signers file.
+        wait(pending)
+        with self._lock:
+            self.artifact_digests.clear()
+            self.sshsig_results.clear()
+            self._signers.clear()
+            directory, self._directory = self._directory, None
+        if directory is not None:
+            directory.cleanup()
+
+    def __enter__(self) -> VerificationCache:
+        with self._lock:
+            self._check_open()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True)
+class _Key:
+    key_id: str
+    algorithm: str
+    line: str
+    fingerprint: bytes
+    revoked: bool
+
+
+@dataclass(frozen=True)
+class IssuerTrust:
+    principals: tuple[str, ...]
+    public_keys: tuple[_Key, ...]
+    allowed_profiles: frozenset[str]
+    allowed_subjects: frozenset[str] | None
+    allowed_domains: frozenset[str] | None
+    allowed_change_events: frozenset[str]
+    runner_attested_profiles: frozenset[str]
+    allowed_origins: frozenset[str] | None = None
+
+
+@dataclass(frozen=True)
+class TrustPolicy:
+    trust_root_id: str
+    allowed_algorithms: frozenset[str]
+    issuers: Mapping[str, IssuerTrust]
+    trusted_origins: frozenset[str]
+    revoked_key_ids: frozenset[str]
+    pinned_policy_digest: str | None
+
+    def check_policy(self, policy_bytes: bytes) -> None:
+        """Require a matching consumer-policy pin before evaluating its bytes."""
+        _check_pin(self.pinned_policy_digest, policy_bytes)
+
+
+def _read_policy(path_or_bytes: str | Path | bytes) -> Any:
+    try:
+        raw = path_or_bytes if isinstance(path_or_bytes, bytes) else Path(path_or_bytes).read_bytes()
+        return load_strict_json(raw)
+    except (OSError, JCSError, TypeError, ValueError) as exc:
+        raise TrustPolicyError(f"cannot load trust policy: {exc}") from exc
+
+
+def _object(value: Any, required: set[str], optional: set[str], name: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or not required <= value.keys() <= required | optional:
+        raise TrustPolicyError(f"{name}: missing required fields or unexpected fields")
+    return value
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _strings(value: Any, name: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(_text(item) for item in value) or len(set(value)) != len(value):
+        raise TrustPolicyError(f"{name} must be a list of distinct non-empty strings")
+    return tuple(value)
+
+
+def _digest(value: Any) -> str:
+    if not isinstance(value, str) or not re.fullmatch(SHA256_PATTERN, value):
+        raise TrustPolicyError("pinned_policy_digest must be a SHA-256 digest")
+    return value
+
+
+def _check_pin(pin: str | None, policy_bytes: bytes) -> None:
+    if pin is None:
+        raise TrustPolicyError("pinned_policy_digest is required to evaluate policy bytes")
+    if not isinstance(policy_bytes, bytes) or sha256_bytes(policy_bytes) != pin:
+        raise TrustPolicyError("policy_digest_mismatch")
+
+
+def _principal(value: Any) -> bool:
+    return isinstance(value, str) and _PRINCIPAL.fullmatch(value) is not None
+
+
+def _ssh_fingerprint(blob: bytes) -> bytes:
+    return b"SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).rstrip(b"=")
+
+
+def _key(value: Any) -> _Key:
+    cfg = _object(value, {"key_id", "algorithm", "key"}, {"revoked"}, "public key")
+    key_id, algorithm, line, revoked = cfg["key_id"], cfg["algorithm"], cfg["key"], cfg.get("revoked", False)
+    if (not _text(key_id) or not isinstance(algorithm, str) or algorithm not in ALLOWED_SSH_KEY_TYPES
+            or not isinstance(line, str) or not line.startswith(algorithm + " ")
+            or not line.isprintable() or type(revoked) is not bool):
+        raise TrustPolicyError("invalid SSH public key fields")
+    tokens = line.split()
+    try:
+        blob = base64.b64decode(tokens[1], validate=True)
+    except (IndexError, ValueError, binascii.Error) as exc:
+        raise TrustPolicyError("invalid SSH public key encoding") from exc
+    # SSH's first length-prefixed field is the wire key type. The verifier,
+    # not this parser, interprets the key and checks the signature.
+    kind = algorithm.encode("ascii")
+    if not blob.startswith(len(kind).to_bytes(4, "big") + kind) or len(blob) <= 4 + len(kind):
+        raise TrustPolicyError("SSH public key blob does not match its algorithm")
+    encoded = base64.b64encode(blob).decode("ascii")
+    return _Key(key_id, algorithm, f"{algorithm} {encoded}", _ssh_fingerprint(blob), revoked)
+
+
+def _issuer(value: Any, name: str) -> IssuerTrust:
+    cfg = _object(value, {"principals", "public_keys", "allowed_profiles"},
+                  {"allowed_subjects", "allowed_domains", "allowed_change_events", "runner_attested_profiles",
+                   "allowed_origins"},
+                  f"issuer {name!r}")
+    principals = _strings(cfg["principals"], "principals")
+    if not all(_principal(principal) for principal in principals):
+        raise TrustPolicyError("principals must be literal OpenSSH principals, not patterns")
+    if not isinstance(cfg["public_keys"], list):
+        raise TrustPolicyError("public_keys must be a list")
+    keys = tuple(_key(key) for key in cfg["public_keys"])
+    if len({key.key_id for key in keys}) != len(keys):
+        raise TrustPolicyError("duplicate key ID within an issuer")
+    profiles = frozenset(_strings(cfg["allowed_profiles"], "allowed_profiles"))
+    runner = frozenset(_strings(cfg.get("runner_attested_profiles", []), "runner_attested_profiles"))
+    events = frozenset(_strings(cfg.get("allowed_change_events", []), "allowed_change_events"))
+    if not runner <= profiles or not events <= {"challenge", "revoke", "supersede"}:
+        raise TrustPolicyError("invalid runner profile or change-event authorization")
+
+    def scope(field: str) -> frozenset[str] | None:
+        return None if cfg.get(field) is None else frozenset(_strings(cfg[field], field))
+
+    origins = frozenset(_strings(cfg["allowed_origins"], "allowed_origins")) if "allowed_origins" in cfg else None
+    return IssuerTrust(principals, keys, profiles, scope("allowed_subjects"), scope("allowed_domains"),
+                       events, runner, allowed_origins=origins)
+
+
+def load_trust_policy(path_or_bytes: str | Path | bytes, *, policy_bytes: bytes | None = None) -> TrustPolicy:
+    """Load an external trust policy; absence of runner/event grants denies those paths."""
+    cfg = _object(_read_policy(path_or_bytes), {"trust_root_id", "allowed_algorithms", "issuers", "trusted_origins"},
+                  {"schema", "revoked_key_ids", "pinned_policy_digest"}, "trust policy")
+    if ("schema" in cfg and cfg["schema"] != "assertide.trust/1") or not _text(cfg["trust_root_id"]):
+        raise TrustPolicyError("invalid trust policy schema or trust_root_id")
+    algorithms = frozenset(_strings(cfg["allowed_algorithms"], "allowed_algorithms"))
+    if not algorithms <= ALLOWED_SSH_KEY_TYPES:
+        raise TrustPolicyError("allowed_algorithms includes unsupported SSH key types")
+    origins = frozenset(_strings(cfg["trusted_origins"], "trusted_origins"))
+    revoked_ids = frozenset(_strings(cfg.get("revoked_key_ids", []), "revoked_key_ids"))
+    pin = _digest(cfg["pinned_policy_digest"]) if "pinned_policy_digest" in cfg else None
+    if policy_bytes is not None:
+        _check_pin(pin, policy_bytes)
+    if not isinstance(cfg["issuers"], dict) or not all(_text(name) for name in cfg["issuers"]):
+        raise TrustPolicyError("issuers must map non-empty issuer IDs to issuer policies")
+    issuers = {name: _issuer(value, name) for name, value in cfg["issuers"].items()}
+    # Revocation follows the same key material even if another issuer lists it
+    # under an alias, or lists the same key with a different comment.
+    material = {}
+    revoked_material = set()
+    for issuer in issuers.values():
+        for key in issuer.public_keys:
+            if material.setdefault(key.key_id, key.fingerprint) != key.fingerprint:
+                raise TrustPolicyError("one key ID identifies different SSH keys")
+            if key.revoked or key.key_id in revoked_ids:
+                revoked_material.add(key.fingerprint)
+    for name, issuer in issuers.items():
+        issuers[name] = replace(issuer, public_keys=tuple(
+            replace(key, revoked=True) if key.fingerprint in revoked_material else key
+            for key in issuer.public_keys
+        ))
+    return TrustPolicy(cfg["trust_root_id"], algorithms, MappingProxyType(issuers), origins, revoked_ids, pin)
+
+
+def check_slice0_manifest(path_or_bytes: str | Path | bytes, policy_bytes: bytes) -> None:
+    """Check a legacy manifest and policy pin without granting Slice 1 authentication."""
+    cfg = _object(_read_policy(path_or_bytes),
+                  {"pinned_policy_digest", "trusted_origins", "trusted_issuers", "authorized_change_actors"},
+                  set(), "Slice 0 manifest")
+    _check_pin(_digest(cfg["pinned_policy_digest"]), policy_bytes)
+    _strings(cfg["trusted_origins"], "trusted_origins")
+    for field in ("trusted_issuers", "authorized_change_actors"):
+        mapping = cfg[field]
+        if not isinstance(mapping, dict) or not all(_text(key) for key in mapping):
+            raise TrustPolicyError(f"{field} must map IDs to lists of issuer IDs")
+        for values in mapping.values():
+            _strings(values, field)
+
+
+def find_ssh_keygen() -> str | None:
+    return shutil.which("ssh-keygen")
+
+
+@dataclass(frozen=True)
+class SSHSigHeader:
+    version: int
+    pubkey_algorithm: str
+    pubkey_fingerprint: bytes
+    namespace: str
+    hash_algorithm: str
+
+
+def parse_sshsig_header(sig_bytes: bytes) -> SSHSigHeader:
+    """Read SSHSIG metadata for filtering only; it is not authenticated."""
+    if not isinstance(sig_bytes, bytes):
+        raise ValueError("invalid_sshsig_armor")
+    lines = sig_bytes.replace(b"\r\n", b"\n").removesuffix(b"\n").split(b"\n")
+    if (len(lines) < 3 or lines[0] != b"-----BEGIN SSH SIGNATURE-----"
+            or lines[-1] != b"-----END SSH SIGNATURE-----" or not all(lines[1:-1])):
+        raise ValueError("invalid_sshsig_armor")
+    encoded = b"".join(lines[1:-1])
+    try:
+        wire = base64.b64decode(encoded, validate=True)
+    except binascii.Error as exc:
+        raise ValueError("invalid_sshsig_armor") from exc
+    if base64.b64encode(wire) != encoded:
+        raise ValueError("invalid_sshsig_armor")
+
+    def read_string(data: bytes, offset: int) -> tuple[bytes, int]:
+        start = offset + 4
+        if start > len(data):
+            raise ValueError("truncated_sshsig_wire")
+        end = start + int.from_bytes(data[offset:start], "big")
+        if end > len(data):
+            raise ValueError("truncated_sshsig_wire")
+        return data[start:end], end
+
+    if not wire.startswith(b"SSHSIG"):
+        raise ValueError("invalid_sshsig_magic")
+    if len(wire) < 10:
+        raise ValueError("truncated_sshsig_wire")
+    version = int.from_bytes(wire[6:10], "big")
+    if version != 1:
+        raise ValueError("unsupported_sshsig_version")
+    publickey, offset = read_string(wire, 10)
+    try:
+        kind, end = read_string(publickey, 0)
+    except ValueError as exc:
+        raise ValueError("invalid_sshsig_pubkey") from exc
+    if not kind or end == len(publickey) or any(not 0x21 <= ch <= 0x7e for ch in kind):
+        raise ValueError("invalid_sshsig_pubkey")
+    namespace, offset = read_string(wire, offset)
+    _, offset = read_string(wire, offset)  # Reserved for future use.
+    hash_algorithm, offset = read_string(wire, offset)
+    signature, offset = read_string(wire, offset)
+    if offset != len(wire):
+        raise ValueError("trailing_sshsig_bytes")
+    if not signature:
+        raise ValueError("truncated_sshsig_wire")
+    try:
+        namespace_text = namespace.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("invalid_sshsig_namespace") from exc
+    if not namespace_text:
+        raise ValueError("invalid_sshsig_namespace")
+    try:
+        hash_text = hash_algorithm.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError("invalid_sshsig_hash_algorithm") from exc
+    return SSHSigHeader(version, kind.decode("ascii"), _ssh_fingerprint(publickey), namespace_text, hash_text)
+
+
+def _verify_sshsig(
+    receipt_id: str, sig_bytes: bytes, *, principal: str, keys: tuple[_Key, ...],
+    allowed_algorithms: set[str] | frozenset[str], revoked_key_ids: set[str] | frozenset[str],
+    ssh_keygen_path: str | None, cache: VerificationCache | None = None,
+) -> tuple[bool, str, str | None]:
+    if not ssh_keygen_path or not shutil.which(ssh_keygen_path):
+        return False, "verifier_unavailable", None
+    if isinstance(sig_bytes, bytes) and len(sig_bytes) > MAX_SIGNATURE_BYTES:
+        return False, "signature_too_large", None
+    if not _principal(principal):
+        return False, "wrong_principal", None
+    try:
+        payload = signing_payload(receipt_id)
+    except JCSError:
+        return False, "receipt_digest_mismatch", None
+    if not isinstance(sig_bytes, bytes):
+        return False, "signature_verification_failed", None
+    algorithms, revoked_ids = frozenset(allowed_algorithms), frozenset(revoked_key_ids)
+
+    def verify() -> _SignatureResult:
+        try:
+            header = parse_sshsig_header(sig_bytes)
+        except ValueError:
+            return False, "signature_verification_failed", None
+        if header.namespace != SSHSIG_NAMESPACE or header.hash_algorithm not in {"sha256", "sha512"}:
+            return False, "signature_verification_failed", None
+        eligible = [key for key in keys if key.algorithm in algorithms]
+        if not eligible:
+            return False, "no_allowed_key", None
+        if header.pubkey_algorithm not in algorithms:
+            return False, "signature_verification_failed", None
+        candidate = next((key for key in eligible if key.fingerprint == header.pubkey_fingerprint), None)
+        if candidate is None:
+            return False, "signature_verification_failed", None
+        # Revocation follows the key material across aliases. The header alone
+        # never proves the claimed key signed the receipt, even for revoked keys.
+        revoked = any(key.fingerprint == candidate.fingerprint and (key.revoked or key.key_id in revoked_ids)
+                      for key in keys)
+        return _run_sshsig(payload, sig_bytes, principal, candidate, revoked, ssh_keygen_path, cache=cache)
+
+    if cache is None:
+        return verify()
+    signature_key = (receipt_id, sha256_bytes(sig_bytes), principal,
+                     tuple((key.key_id, key.fingerprint, key.revoked) for key in keys),
+                     algorithms, revoked_ids, ssh_keygen_path)
+    return cache._memoize(signature_key, cache.sshsig_results, cache._pending_signatures, verify)
+
+
+def _write_signer(directory: Path, principal: str, key_line: str) -> Path:
+    contents = f'{principal} namespaces="{SSHSIG_NAMESPACE}" {key_line}\n'.encode("ascii")
+    signers = directory / f"signers-{hashlib.sha256(contents).hexdigest()}.txt"
+    signers.write_bytes(contents)
+    return signers
+
+
+def _run_sshsig(
+    payload: bytes, sig_bytes: bytes, principal: str, key: _Key, revoked: bool,
+    ssh_keygen_path: str, *, cache: VerificationCache | None = None,
+) -> _SignatureResult:
+    invoked = False
+    try:
+        workspace = tempfile.TemporaryDirectory() if cache is None else nullcontext()
+        with workspace as directory:
+            if cache is None:
+                signature = Path(directory) / "receipt.sig"
+                signers = _write_signer(signature.parent, principal, key.line)
+            else:
+                signature, signers = cache._signature_paths(principal, key.line)
+            try:
+                signature.write_bytes(sig_bytes)
+                invoked = True
+                result = subprocess.run(
+                    [ssh_keygen_path, "-Y", "verify", "-f", str(signers), "-I", principal,
+                     "-n", SSHSIG_NAMESPACE, "-s", str(signature)],
+                    input=payload, timeout=10, capture_output=True, check=False,
+                )
+            finally:
+                if cache is not None:
+                    signature.unlink(missing_ok=True)
+    except subprocess.TimeoutExpired:
+        return False, "verifier_timeout", None
+    except OSError:
+        return False, "verifier_unavailable", None
+    finally:
+        if cache is not None and invoked:
+            with cache._lock:
+                cache.sshsig_call_count += 1
+    if result.returncode == 0 and (tokens := result.stdout.split()) and tokens[-1] == key.fingerprint:
+        if revoked:
+            return False, "revoked_key", key.key_id
+        return True, "signature_verified", key.key_id
+    return False, "signature_verification_failed", None
+
+
+def verify_sshsig(
+    receipt_id: str, sig_bytes: bytes, *, principal: str, allowed_keys: list[dict],
+    allowed_algorithms: set[str], revoked_key_ids: set[str], ssh_keygen_path: str | None = None,
+) -> tuple[bool, str, str | None]:
+    if not ssh_keygen_path:
+        return False, "verifier_unavailable", None
+    keys = []
+    for entry in allowed_keys:
+        try:
+            keys.append(_key(entry))
+        except TrustPolicyError:
+            continue
+    return _verify_sshsig(receipt_id, sig_bytes, principal=principal, keys=tuple(keys),
+                          allowed_algorithms=allowed_algorithms, revoked_key_ids=revoked_key_ids,
+                          ssh_keygen_path=ssh_keygen_path)
+
+
+def _artifact_parts(name: Any) -> tuple[str, ...]:
+    if (not isinstance(name, str) or not name or "\x00" in name
+            or PureWindowsPath(name).anchor or Path(name).is_absolute()):
+        raise ValueError("expected a relative artifact path")
+    parts = Path(name).parts
+    if ".." in parts:
+        raise ValueError("artifact path cannot traverse a parent")
+    # Slice 0 carriers may include the store's conventional prefix.
+    if parts and parts[0] == "artifacts":
+        parts = parts[1:]
+    if not parts:
+        raise ValueError("artifact path must name a file")
+    return parts
+
+
+def _open_directory(parts: tuple[str, ...], *, root_fd: int | None = None) -> int:
+    """Walk relative to pinned directories; never follow a replaced path component."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(parts[0], flags) if root_fd is None else os.dup(root_fd)
+    try:
+        for part in (parts[1:] if root_fd is None else parts):
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _verify_artifact(root_fd: int, parts: tuple[str, ...],
+                     cache: VerificationCache | None) -> tuple[str | None, str | None]:
+    parent = _open_directory(parts[:-1], root_fd=root_fd)
+    try:
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return None, "artifact_path_invalid"
+            if st.st_size > MAX_ARTIFACT_BYTES:
+                return None, "artifact_too_large"
+            with os.fdopen(fd, "rb", buffering=0, closefd=False) as stream:
+                if cache is not None:
+                    with cache._lock:
+                        cache.artifact_hash_count += 1
+                digest = hashlib.sha256()
+                remaining = MAX_ARTIFACT_BYTES
+                while remaining and (chunk := stream.read(min(remaining, 256 * 1024))):
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+                if remaining == 0 and stream.read(1):
+                    return None, "artifact_too_large"
+                return "sha256:" + digest.hexdigest(), None
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent)
+
+
+def _artifact_error(exc: OSError | ValueError | KeyError | TypeError) -> str:
+    if isinstance(exc, FileNotFoundError):
+        return "artifact_missing"
+    if not isinstance(exc, OSError) or exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+        return "artifact_path_invalid"
+    return "artifact_unreadable"
+
+
+def verify_artifacts(native: list[dict], artifact_paths: dict[str, str] | None,
+                     artifacts_dir: Path | None, cache: VerificationCache | None = None) -> tuple[bool, list[str]]:
+    try:
+        expected = {item["role"]: item["digest"] for item in native}
+        paths = {} if artifact_paths is None else artifact_paths
+        if len(expected) != len(native) or not isinstance(paths, dict) or paths.keys() != expected.keys():
+            return False, ["artifact_binding_mismatch"]
+        if not expected:
+            return True, []
+        if artifacts_dir is None:
+            return False, ["artifact_root_missing"]
+        if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd):
+            return False, ["artifact_verifier_unavailable"]
+        parts = {role: _artifact_parts(paths[role]) for role in expected}
+        root = Path(artifacts_dir).absolute()
+        if ".." in root.parts:
+            return False, ["artifact_path_invalid"]
+        root_fd = None
+        root_key = str(root)
+
+        def artifact_digest(path: tuple[str, ...]) -> tuple[str | None, str | None]:
+            nonlocal root_fd
+            try:
+                if root_fd is None:
+                    root_fd = _open_directory(root.parts)
+                return _verify_artifact(root_fd, path, cache)
+            except (OSError, ValueError) as exc:
+                if cache is None:
+                    raise
+                return None, _artifact_error(exc)
+
+        try:
+            reasons = []
+            for role, digest in expected.items():
+                path = parts[role]
+                if cache is None:
+                    actual, reason = artifact_digest(path)
+                else:
+                    actual, reason = cache._memoize(
+                        (root_key, path), cache.artifact_digests, cache._pending_artifacts,
+                        lambda: artifact_digest(path),
+                    )
+                if reason is not None:
+                    reasons.append(reason)
+                elif actual != digest:
+                    reasons.append("artifact_digest_mismatch")
+            return not reasons, list(dict.fromkeys(reasons))
+        finally:
+            if root_fd is not None:
+                os.close(root_fd)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return False, [_artifact_error(exc)]
+
+
+@dataclass(frozen=True)
+class ReceiptVerification:
+    receipt_id: str | None
+    classification: str
+    envelope: EnvelopeCheckResult
+    auth_mode: str
+    matched_key_id: str | None
+    reasons: tuple[str, ...]
+    admissible_positive: bool
+
+
+def verify_receipt(
+    body: Any, trust: TrustPolicy, *, declared_id: str | None = None, signature: bytes | None = None,
+    principal: str | None = None, artifact_paths: dict[str, str] | None = None,
+    artifacts_dir: Path | None = None, runner_attested: bool = False, ssh_keygen_path: str | None = None,
+    cache: VerificationCache | None = None,
+) -> ReceiptVerification:
+    """Check ingress, not claim adequacy. runner_attested must come from a trusted caller."""
+    envelope = validate_envelope(body, declared_id=declared_id)
+    receipt_id = envelope.receipt_id
+
+    def result(classification: str, auth_mode: str, *reasons: str, key_id: str | None = None) -> ReceiptVerification:
+        return ReceiptVerification(receipt_id, classification, envelope, auth_mode, key_id, reasons,
+                                   classification == "admissible")
+
+    if not envelope.valid_envelope or receipt_id is None:
+        return result("quarantined", "rejected", *envelope.error_codes)
+    intact, reasons = verify_artifacts(body["native"], artifact_paths, artifacts_dir, cache=cache)
+    if not intact:
+        return result("quarantined", "rejected", *reasons)
+    if envelope.advisory_only:
+        return result("advisory", "unsigned", "unknown_profile")
+    if not isinstance(trust, TrustPolicy):
+        return result("quarantined", "rejected", "invalid_trust_policy")
+    profile, subject = body["profile"], body["subject"]
+    issuer = trust.issuers.get(body["issuer"])
+    if issuer is None:
+        if signature is None:
+            return result("advisory", "unsigned", "untrusted_issuer")
+        return result("quarantined", "rejected", "untrusted_issuer")
+    if profile not in issuer.allowed_profiles:
+        return result("quarantined", "rejected", "profile_not_authorized")
+    if ((issuer.allowed_subjects is not None and subject["id"] not in issuer.allowed_subjects)
+            or (issuer.allowed_domains is not None and subject["scope"]["domain"] not in issuer.allowed_domains)):
+        return result("quarantined", "rejected", "issuer_scope_unauthorized")
+    if profile == "evidence.change@1" and body["result"]["event"] not in issuer.allowed_change_events:
+        return result("quarantined", "rejected", "unauthorized_change_actor")
+    if profile in _SUPPORT_PROFILES:
+        origins = set(body["origins"])
+        if not origins or not origins <= trust.trusted_origins:
+            return result("quarantined", "rejected", "untrusted_origin")
+        if issuer.allowed_origins is not None and not origins <= issuer.allowed_origins:
+            return result("quarantined", "rejected", "issuer_origin_unauthorized")
+    if signature is not None:
+        if principal is None and len(issuer.principals) == 1:
+            principal = issuer.principals[0]
+        if principal is None or principal not in issuer.principals:
+            return result("quarantined", "rejected", "wrong_principal")
+        ok, code, key = _verify_sshsig(
+            receipt_id, signature, principal=principal, keys=issuer.public_keys,
+            allowed_algorithms=trust.allowed_algorithms, revoked_key_ids=trust.revoked_key_ids,
+            ssh_keygen_path=ssh_keygen_path, cache=cache,
+        )
+        return result("admissible", "sshsig", code, key_id=key) if ok else result(
+            "quarantined", "rejected", code, key_id=key)
+    if runner_attested is True and profile in issuer.runner_attested_profiles:
+        return result("admissible", "protected_runner")
+    return result("advisory", "unsigned", "unsigned_advisory")
+
+
+verify_receipt_authenticity = verify_receipt

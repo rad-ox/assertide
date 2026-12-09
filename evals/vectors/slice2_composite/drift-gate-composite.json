@@ -1,0 +1,60 @@
+{
+  "contracts": [
+    {
+      "approval": "current",
+      "assurance_card": {
+        "authority": {"approval": "current", "config": "current"},
+        "contract_verification": {"bound": 1, "events": 2, "missing": 0, "verified": 1},
+        "differential_f2p": {"status": "not_evaluated"},
+        "oracle_discrimination": {"inconclusive": 0, "killed": 0, "survived": 0, "symmetric_blind_spots": 0},
+        "selection_economy": {"proof_key_verified": false, "reused": 0, "status": "full"},
+        "unverified_surface": {"deferred_cases": [], "reviewed_cases": [], "waived_cases": ["legacy-audit"]}
+      },
+      "config": "current",
+      "contract": "auth-contract",
+      "digest": "dr2b:sha256:5d3d4dd3ac13191fa0082ba7d6a694ededf154a53148f9ba67af8772792af250",
+      "events": 2,
+      "exempt": ["legacy-audit"],
+      "findings": [],
+      "gone": 0,
+      "ignored": 0,
+      "ok": true,
+      "orphans": [],
+      "reasons": [],
+      "ref": "dr2b:5d3d4dd3ac13",
+      "results": [
+        {"case": "issuer-known", "failing": [], "level": "unit", "state": "bound", "tests": ["TokenContractTest#knownIssuer"]},
+        {"case": "token-expiry", "failing": [], "level": "unit", "state": "verified", "tests": ["TokenContractTest#tokenExpiry"]}
+      ],
+      "superseded": 0
+    },
+    {
+      "approval": "current",
+      "assurance_card": {
+        "authority": {"approval": "current", "config": "current"},
+        "contract_verification": {"bound": 0, "events": 0, "missing": 1, "verified": 0},
+        "differential_f2p": {"status": "not_evaluated"},
+        "oracle_discrimination": {"inconclusive": 0, "killed": 0, "survived": 0, "symmetric_blind_spots": 0},
+        "selection_economy": {"proof_key_verified": false, "reused": 0, "status": "full"},
+        "unverified_surface": {"deferred_cases": [], "reviewed_cases": [], "waived_cases": []}
+      },
+      "config": "current",
+      "contract": "audit-contract",
+      "digest": "dr2b:sha256:1365ddc47d624386fe9b6b9f4b00d2e23d65b7ff2fc505823144a71f4d8ec125",
+      "events": 0,
+      "exempt": [],
+      "findings": [],
+      "gone": 0,
+      "ignored": 0,
+      "ok": false,
+      "orphans": [],
+      "reasons": ["proof.not_green"],
+      "ref": "dr2b:1365ddc47d62",
+      "results": [
+        {"case": "audit-retention", "failing": [], "level": "unit", "state": "missing", "tests": []}
+      ],
+      "superseded": 0
+    }
+  ],
+  "ok": false
+}

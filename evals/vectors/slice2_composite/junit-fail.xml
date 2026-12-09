@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="synthetic-auth-ci" tests="12" failures="1" errors="0" skipped="0" time="0.012">
+  <testsuite name="TokenContractTests" tests="12" failures="1" errors="0" skipped="0" time="0.012">
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_not_yet_expired" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_already_expired" time="0.001">
+      <failure type="AssertionError" message="Expected synthetic expired token to be rejected"/>
+    </testcase>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_missing_token" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_empty_token" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_invalid_format" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_audience_matches" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_audience_mismatch" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_known_issuer" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_unknown_issuer" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_claims_round_trip" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_required_claim_present" time="0.001"/>
+    <testcase classname="synthetic.auth.TokenContractTests" name="test_required_claim_missing" time="0.001"/>
+  </testsuite>
+</testsuites>

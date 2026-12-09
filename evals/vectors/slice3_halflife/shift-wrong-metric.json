@@ -1,0 +1,9 @@
+{
+  "population": "prod-eu-auth-v2",
+  "epoch": "2026-W50",
+  "metric": "ks",
+  "observed_shift": 0.05,
+  "covered_share": 0.95,
+  "status": "measured",
+  "monitor": "external-shift-monitor/1"
+}

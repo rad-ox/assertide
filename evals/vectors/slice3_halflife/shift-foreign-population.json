@@ -1,0 +1,9 @@
+{
+  "population": "prod-us-billing-v1",
+  "epoch": "2026-W50",
+  "metric": "psi",
+  "observed_shift": 0.95,
+  "covered_share": 0.99,
+  "status": "measured",
+  "monitor": "external-shift-monitor/1"
+}

@@ -1,0 +1,19 @@
+{
+  "approval": "current",
+  "config": "current",
+  "contract": "auth-contract",
+  "digest": "dr2b:sha256:5d3d4dd3ac13191fa0082ba7d6a694ededf154a53148f9ba67af8772792af250",
+  "events": 1,
+  "exempt": [],
+  "findings": [],
+  "gone": 0,
+  "ignored": 0,
+  "ok": false,
+  "orphans": [],
+  "reasons": ["proof.not_green"],
+  "ref": "dr2b:5d3d4dd3ac13",
+  "results": [
+    {"case": "token-expiry", "failing": ["TokenContractTest#tokenExpiry"], "level": "unit", "state": "red", "tests": ["TokenContractTest#tokenExpiry"]}
+  ],
+  "superseded": 0
+}

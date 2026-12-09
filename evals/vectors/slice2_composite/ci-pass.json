@@ -1,0 +1,10 @@
+{
+  "result": {
+    "obligation": "suite_tests",
+    "exit_code": 0,
+    "collected": 12,
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "countergreen.record/1",
+  "record_kind": "witness_replay",
+  "completion_state": "completed",
+  "owner_decision": null,
+  "disposition": "ephemeral",
+  "errors": [],
+  "revs": {"base": "cccccccccccccccccccccccccccccccccccccccc", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "repeats": 1,
+  "variant": {"present": true, "patch_sha256": null, "summary": "Change the synthetic expiry boundary", "touched_paths": ["synthetic_auth/expiry.py"]},
+  "test_cmd": ["pytest", "tests/test_expiry.py"],
+  "candidate": {"cmd": ["pytest", "tests/test_expiry_boundary.py"], "patch_sha256": null, "summary": "Exercise equality at expiry", "touched_paths": ["tests/test_expiry_boundary.py"]},
+  "expected_source": {"kind": "spec", "ref": "cg-oracle-spec.md", "quote": "A token is expired when the clock equals or exceeds its expiry instant.", "quote_verified": true},
+  "runs": {
+    "suite_on_head": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "duration_ms": [40], "output_tail": "2 passed"},
+    "suite_on_variant": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "duration_ms": [43], "output_tail": "2 passed"},
+    "candidate_on_head": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "duration_ms": [36], "output_tail": "1 passed"},
+    "candidate_on_variant": {"total": 1, "passed": 0, "failed": 1, "timed_out": 0, "consistent": true, "exit_codes": [1], "duration_ms": [39], "output_tail": "1 failed: expected expiry at equality"}
+  },
+  "witness_class": "gap_witness",
+  "reason": "The original suite passed on the variant at the previous snapshot.",
+  "policy_question": null
+}

@@ -1,0 +1,117 @@
+name: "Assertide Evidence Review"
+description: "Deterministic, read-only evidence/1 claim review (Python 3.11+ stdlib, action_authority=none)."
+inputs:
+  case-dir:
+    description: "Dossier directory with claim.json, caller-controlled policy.json and trust_policy.json, and receipts.json and/or ledger.jsonl."
+    required: true
+  as-of:
+    description: "Optional UTC override (YYYY-MM-DDThh:mm:ssZ); otherwise use the claim time."
+  format:
+    description: "Log format: brief, md, text or json."
+    default: "brief"
+  allow-runner-attested:
+    description: "Opt in only for fresh receipts emitted in this same protected runner and authorized by the trust policy."
+    default: "false"
+  mode:
+    description: 'shadow reports all verdicts without blocking; gate passes only allow. Tool/config errors fail in both modes. The caller owns gating; action_authority: "none".'
+    default: "shadow"
+  write-summary:
+    description: "Append a Markdown handoff card to the GitHub Step Summary."
+    default: "true"
+outputs:
+  decision:
+    description: "allow, defer or deny; empty on tool/config error."
+    value: ${{ steps.review.outputs.decision }}
+  verdict-id:
+    description: "sha256 verdict ID; empty on tool/config error."
+    value: ${{ steps.review.outputs.verdict-id }}
+  exit-code:
+    description: "Review exit code (0, 1, 2 or 3), before caller gating."
+    value: ${{ steps.review.outputs.exit-code }}
+  action-authority:
+    description: 'Always "none"; epistemic verdicts do not grant operational authority.'
+    value: ${{ steps.review.outputs.action-authority }}
+runs:
+  using: composite
+  steps:
+    - id: review
+      shell: bash
+      env:
+        CASE_DIR: ${{ inputs.case-dir }}
+        AS_OF: ${{ inputs.as-of }}
+        FORMAT: ${{ inputs.format }}
+        ALLOW_RUNNER_ATTESTED: ${{ inputs.allow-runner-attested }}
+        MODE: ${{ inputs.mode }}
+        WRITE_SUMMARY: ${{ inputs.write-summary }}
+      run: |
+        python3 -I -B -X utf8 - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        import re
+        import subprocess
+        import sys
+        import uuid
+
+        env = os.environ
+
+        def review():
+            if not env["CASE_DIR"]:
+                raise ValueError("case-dir is required")
+            if env["MODE"] not in ("shadow", "gate"):
+                raise ValueError("mode must be shadow or gate")
+            if env["FORMAT"] not in ("brief", "md", "text", "json"):
+                raise ValueError("format must be brief, md, text or json")
+            for flag in ("ALLOW_RUNNER_ATTESTED", "WRITE_SUMMARY"):
+                if env[flag] not in ("true", "false"):
+                    raise ValueError(f"{flag} must be true or false")
+            script = Path(env["GITHUB_ACTION_PATH"]).resolve().parents[2] / "scripts/assertide"
+            command = [sys.executable, "-I", "-B", "-X", "utf8", str(script), "review",
+                       "--case=" + env["CASE_DIR"]]
+            if env["AS_OF"]:
+                command.append("--as-of=" + env["AS_OF"])
+            if env["ALLOW_RUNNER_ATTESTED"] == "true":
+                command.append("--allow-runner-attested")
+
+            def run(fmt):
+                return subprocess.run([*command, "--format", fmt], capture_output=True, encoding="utf-8")
+
+            result = run("json")
+            if result.returncode not in (0, 1, 2):
+                raise ValueError(result.stdout.strip() or result.stderr.strip() or "review failed")
+            verdict = json.loads(result.stdout)
+            decision = ("allow", "defer", "deny")[result.returncode]
+            verdict_id = verdict.get("verdict_id", "")
+            if (verdict.get("decision") != decision or verdict.get("action_authority") != "none"
+                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", verdict_id)):
+                raise ValueError("invalid structured review result")
+
+            def render(fmt):
+                if fmt == "json":
+                    return result.stdout
+                rendered = run(fmt)
+                rendered_id = verdict_id.replace(":", "&#58;") if fmt == "md" else verdict_id
+                if rendered.returncode != result.returncode or rendered_id not in rendered.stdout:
+                    raise ValueError("review verdict changed or report rendering failed")
+                return rendered.stdout
+
+            report = render(env["FORMAT"])
+            if env["WRITE_SUMMARY"] == "true":
+                markdown = report if env["FORMAT"] == "md" else render("md")
+                with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                    summary.write("\n### Assertide evidence review\n\n" + markdown)
+            # Dossier content is data, not GitHub log commands.
+            token = uuid.uuid4().hex
+            print(f"::stop-commands::{token}\n{report.rstrip()}\n::{token}::")
+            return decision, verdict_id, result.returncode
+
+        try:
+            decision, verdict_id, code = review()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            print(f"Assertide review failed: {str(error)!r}", file=sys.stderr)
+            decision, verdict_id, code = "", "", 3
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"decision={decision}\nverdict-id={verdict_id}\n"
+                         f"exit-code={code}\naction-authority=none\n")
+        sys.exit(code if code == 3 or env["MODE"] == "gate" else 0)
+        PY

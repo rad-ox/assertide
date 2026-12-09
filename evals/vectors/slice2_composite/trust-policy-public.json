@@ -1,0 +1,35 @@
+{
+  "schema": "assertide.trust/1",
+  "trust_root_id": "slice2-synthetic-public-only",
+  "allowed_algorithms": ["ssh-ed25519"],
+  "trusted_origins": ["origin-ci", "origin-drift", "origin-cg"],
+  "issuers": {
+    "slice2-ci": {
+      "principals": ["ci@assertide.test"],
+      "allowed_subjects": ["synthetic-auth-service"],
+      "allowed_domains": ["auth"],
+      "allowed_profiles": ["ci.test_run@1"],
+      "public_keys": [
+        {"key_id": "static-ci", "algorithm": "ssh-ed25519", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDGQUyjtgIWFU/9tgMkZqwOwNGZvRwocNdjtz/Mo5TJk"}
+      ]
+    },
+    "slice2-drift": {
+      "principals": ["drift@assertide.test"],
+      "allowed_subjects": ["synthetic-auth-service"],
+      "allowed_domains": ["auth"],
+      "allowed_profiles": ["drift.gate@1"],
+      "public_keys": [
+        {"key_id": "static-drift", "algorithm": "ssh-ed25519", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN5Ajd/+u9++dOMrwHuwvOPyiPVWFWHJwtO58YZUbtm8"}
+      ]
+    },
+    "slice2-cg": {
+      "principals": ["cg@assertide.test"],
+      "allowed_subjects": ["synthetic-auth-service"],
+      "allowed_domains": ["auth", "billing"],
+      "allowed_profiles": ["countergreen.replay@1"],
+      "public_keys": [
+        {"key_id": "static-cg", "algorithm": "ssh-ed25519", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJSJJGfnzgj7EbLqNrerzBcdA3zXF+wDGHOW8i50Jb2l"}
+      ]
+    }
+  }
+}

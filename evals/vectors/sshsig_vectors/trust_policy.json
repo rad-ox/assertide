@@ -1,0 +1,42 @@
+{
+  "schema": "assertide.trust/1",
+  "trust_root_id": "slice1-static-public-vectors",
+  "allowed_algorithms": ["ssh-ed25519", "ecdsa-sha2-nistp256"],
+  "trusted_origins": ["origin-ci-primary", "origin-ci-secondary"],
+  "revoked_key_ids": ["k-revoked-1"],
+  "issuers": {
+    "ci-primary": {
+      "principals": ["ci-primary@assertide.test"],
+      "allowed_profiles": ["ci.test_run@1"],
+      "public_keys": [
+        {
+          "key_id": "k-ed25519-1",
+          "algorithm": "ssh-ed25519",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFjBzAoQxUfibD7LCGtVZGaLtaP+c0Pk8SlhYPcrICMZ"
+        }
+      ]
+    },
+    "ci-secondary": {
+      "principals": ["ci-secondary@assertide.test"],
+      "allowed_profiles": ["ci.test_run@1"],
+      "public_keys": [
+        {
+          "key_id": "k-ecdsa-1",
+          "algorithm": "ecdsa-sha2-nistp256",
+          "key": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKn7ApOusxA58hTcekt/+aIhOcw2XddjOT7snzji2XN58hhRQBVhwKi9qhd+dNjo1qMUUfPJSbB5Ptc1YXvwsS0="
+        }
+      ]
+    },
+    "ci-revoked": {
+      "principals": ["ci-revoked@assertide.test"],
+      "allowed_profiles": ["ci.test_run@1"],
+      "public_keys": [
+        {
+          "key_id": "k-revoked-1",
+          "algorithm": "ssh-ed25519",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGS1PywD96ii8reI1CBZbQlZx/ihW6E2h5gkt1rx2wrr"
+        }
+      ]
+    }
+  }
+}

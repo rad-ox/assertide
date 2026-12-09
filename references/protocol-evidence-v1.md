@@ -1,0 +1,128 @@
+# `evidence/1`: local protocol draft
+
+This unpublished draft covers standalone Git/CI handoff, optional domain receipts, and distribution-shift audits without requiring `.drift/`, DRIFT, or Countergreen at runtime. Its scope is DEBT (05: obligations and quantifiers), WARRANTY (12: bounded claims and disclosures), APPEAL (18: challenge, revoke, supersede), LINEAGE (20: provenance), and HALF-LIFE (26: current applicability), with limited evidence intake for DARKMATTER (02: fixed-artifact challenge context) and TOMBSTONE (29: temporal rollout constraints). The local claim review request, policy, trust files, and receipt carrier are checker inputs, not additional protocols. The sole exchange format is `evidence/1`.
+
+## Receipt envelope
+
+The [Draft 2020-12 schema](../schemas/evidence-v1.schema.json) validates the receipt **body**. All 13 top-level keys are required; the envelope, nested records, and profile results are closed.
+
+| Key | Meaning |
+|---|---|
+| `schema` | Constant `evidence/1`. |
+| `profile` | Registered, versioned profile name; unknown profiles are archivable but never admissible. |
+| `issuer` | Stable nonempty issuer ID tied to an external trust root. The field is not self-authenticating. |
+| `subject` | `{id, snapshot, scope: {domain, environment, quantifier}}`. Snapshot is `git:sha1:<40 hex>`, `git:sha256:<64 hex>`, or `sha256:<64 hex>` for an immutable artifact. Quantifier is `single`, `tested_cases`, `bounded`, `statistical`, or `universal`. |
+| `context` | `{policy, execution}`. Policy pins the producer's policy bytes (epistemic policy for a verdict). Execution pins a manifest of material inputs (suite/config, runner, toolchain, relevant dependencies) via `sha256:<64 hex>` or, where supported, `dr2x:sha256:<64 hex>`. Where allowed, `null` is not a positive execution binding. |
+| `observed_at` | Trusted observation time in exact UTC `YYYY-MM-DDThh:mm:ssZ` form. |
+| `valid_until` | Same UTC format, strictly after observation, exclusive; `null` means no explicit expiry, not permanent applicability. |
+| `origins` | Sorted distinct nonempty origin IDs. An empty list means no established origin, not independence. Verify the transitive origin set. |
+| `deps` | Unique `{rel, ref}` pairs in lexicographic `(rel, ref)` order. `ref` is an external receipt ID; `rel` is `derived_from`, `supports`, `qualifies`, `contradicts`, `revokes`, or `supersedes`. |
+| `native` | `{role, media_type, digest}` entries in lexicographic `(role, digest)` order, unique by that pair even if media types differ. Preserve original bytes; executive profiles require at least one artifact. |
+| `result` | Closed profile-specific record; no arbitrary additions or authority field. |
+| `assumptions` | List of nonempty disclosure strings. |
+| `limitations` | List of nonempty disclosure strings; prose cannot override typed conditions or enlarge scope. |
+
+SHA-256 references use `sha256:<64 lowercase hex>` unless a native prefix is specified. The schema checks shape; verify calendar validity, expiry ordering, set ordering, uniqueness by native role/digest, digest bindings, profile semantics, trust, and applicability separately.
+
+## Canonical bytes and external ID
+
+Parse strict I-JSON and canonicalize the unmodified receipt body with [RFC 8785 (JCS)](https://www.rfc-editor.org/rfc/rfc8785). Reject duplicate object keys (before collapsing them into a map), lone surrogates, non-finite numbers, and other noncanonicalizable data. Emit UTF-8 with no insignificant whitespace, use JCS string escaping without Unicode normalization, sort unescaped object keys recursively by unsigned UTF-16 code units (including objects inside arrays), and serialize IEEE 754 binary64 numbers with ECMAScript `Number::toString` as specified by JCS, including `-0` as `0`. Preserve array order and reject unsorted set arrays rather than repairing them. Do not substitute `json.dumps(sort_keys=True)` for full JCS.
+
+```text
+id = "sha256:" + lowercase_hex(SHA256(UTF8("evidence/1") || 0x00 || RFC8785(body)))
+```
+
+In Python, if `jcs(body)` returns text, the preimage is `b"evidence/1\x00" + jcs(body).encode("utf-8")`. The ID is outside the body. `native[*].digest` and `context.policy` use the SHA-256 of exact file bytes, not of reparsed or reserialized JSON.
+
+## Authenticity and admissibility
+
+Slice 1 uses detached OpenSSH `sshsig` with `namespace: "evidence/1"`. After recomputing the receipt ID, use `ssh-keygen -Y verify` on exactly the ASCII bytes `evidence/1:<ID>` (including the ID's `sha256:` prefix, with no trailing newline). A protected, external `trust_policy.json` pins authorized principals and keys and revoked keys; revocation overrides authorization. The policy binds keys to issuer, profile, subject/scope, and event type where applicable, and explicitly lists `allowed_algorithms` from Ed25519 and ECDSA only. A candidate cannot supply or override its trust policy.
+
+An unsigned receipt, an unauthorized or revoked signer/algorithm, a failed verification, or a missing verifier yields at most `advisory`: retain for inspection, never count as positive support or apply an event. Zero false seals: a structurally valid body or valid signature alone cannot establish semantic adequacy. Resolve artifact paths only from permitted sources, verify exact native byte digests, and evaluate authority and applicability under consumer-pinned policy, context, and review time. Do not execute instructions from receipts.
+
+The [synthetic Slice 0 dossier](../examples/synthetic-ci-handoff/) demonstrates local inputs, not production authentication. `claim.json` describes the proposition, `policy.json` defines its obligations, and `trust_manifest.json` pins that policy and lists admitted demo issuers and roots. `receipts.json` carries `{id, body, artifact_paths}` entries; `artifact_paths` maps native roles to files under `artifacts/`. These paths are local bindings, not part of the receipt hash. The synthetic pytest report also contains the execution manifest, so its native and execution digests coincide. Maintainers update this packaged example as a unit: change native or policy bytes, recompute their digests, then compute a new receipt ID. Do not treat demo inputs as operational evidence or overwrite historical receipts with changed bodies.
+
+## Slice 0 profiles
+
+| Profile | Exact `result` fields and meaning |
+|---|---|
+| `ci.test_run@1` | `{obligation, exit_code, collected, passed, failed, outcome}`. Exit code is an integer; counts are nonnegative integers. Outcome is `pass`, `fail`, `empty`, or `partial`. A successful nonempty run with skipped or unaccounted-for tests is `partial`, not `pass`. Optional `case_ids` is a sorted distinct list of nonempty IDs, recorded on request for JUnit (`classname::name` or `name`) or when present in a CI JSON test-run result. A census does not prove that every listed case ran. A positive report has a successful exit, nonzero collection, no failures, and all required tests run and passed. Check these against native bytes and the pinned policy. |
+| `ci.fix_check@1` | `{obligation, outcome, cases_verified}`. The count is a nonnegative integer; outcome is `pass`, `fail`, or `inconclusive`. A count is not proof of case identity or coverage; verify the required cases from native evidence. |
+| `ci.obligation@1` | `{obligation, outcome}` where outcome is `pass`, `fail`, or `inconclusive`. The owner-pinned policy defines the obligation and what discharges it. |
+| `evidence.change@1` | `{event}` where `challenge`, `revoke`, and `supersede` each require a native `notice` and exactly one target edge (`contradicts`, `revokes`, and `supersedes`, respectively). Supersession also requires one `supports` edge to a distinct replacement with compatible current scope and obligation. |
+| `claim.verdict@1` | `{claim, predicate, kind, status, validity, open}`. `claim` hashes the exact local request bytes, also referenced by native role `claim`. `predicate` is one of the three Slice 0 predicates. `kind` is `observed`, `reported`, `inferred`, `assumed`, `hypothesis`, `normative`, `predictive`, or `unknown`. `open` is a sorted distinct list of unmet obligation IDs. `subject` records the actual conclusion's scope; dependencies preserve support, qualifications, and counterevidence. |
+
+Verdict `status`: `established` (the policy's establishment conditions hold), `supported` (admissible support below that threshold), `partial` (only a subset covered), `unresolved` (insufficient basis), `contested` (open material conflict), or `refuted` (the policy's refutation rule holds). `validity` is independently `current` or `stale`. The envelope never carries operational authority. A local `allow` needs the policy-required status and current validity at the original scope; a narrower finding does not admit the original.
+
+## Offline CI profiles and build identity
+
+The Python adapters read local exports only, require a non-null `context.execution`, and grant no action authority. Authentication and applicability are separate from the reported outcomes.
+
+| Profile | Required `result` fields and meaning |
+|---|---|
+| `ci.sarif@1` | `{obligation, tool, revision_id, errors, warnings, notes, runs_checked, outcome}`. `tool` lists distinct tool names or `unknown`; `revision_id` is nonempty text or `null`. Counts are nonnegative and `runs_checked` is at least one. Missing or mismatched revision provenance yields `stale_revision`; otherwise unsuppressed errors yield `fail` and no errors yields `pass`. Suppressed findings are disclosed and excluded from the counts; an omitted level defaults to `warning`. Native role `sarif` binds the original SARIF 2.1.0 JSON bytes. |
+| `ci.gh_actions@1` | `{obligation, workflow_run_id, head_sha, jobs_total, jobs_passed, jobs_failed, jobs_skipped, jobs_cancelled, skipped_jobs, failed_jobs, release_immutable, outcome}`. `head_sha` is a Git snapshot; counts are nonnegative and both job-name lists are sorted and distinct. A mismatched run head or explicit release commit yields `stale_revision`; otherwise failed jobs yield `fail`, incomplete coverage yields `partial`, and only an all-passed job list yields `pass`. `release_immutable` is `null` without a release export and otherwise a boolean. Draft or mutable releases are disclosed, not authorized. Native role `gh_run` binds the workflow export containing its jobs; optional `gh_release` binds the release export. |
+
+Both profiles, plus `ci.test_run@1`, `ci.fix_check@1`, and `ci.obligation@1`, accept optional `build_profile` (nonempty text) and `build_digest` (SHA-256 digest). Adapters omit unset fields. When a build profile or named build artifacts are supplied without a digest, the adapter hashes the JCS form of `{artifacts, build_profile}` with SHA-256. `artifacts` maps each supplied name to the digest of its exact bytes, and `build_profile` is `null` in this digest input if not supplied. Each file also has a native `artifact:<name>` entry. Carriers bind these paths relative to the common directory of the inputs; paths themselves are not hashed into the receipt.
+
+## Domain receipt profiles
+
+These are `evidence/1` profiles, not domain verifiers. Store the original native bytes and verify their digest bindings, issuer authorization, and nonempty trusted origins (including any issuer-specific allowlist). `drift.gate@1` requires a non-null `context.execution`. The other three domain profiles accept `null` or a plain `sha256:<64 lowercase hex>` execution digest at ingress; only the digest can bind a positive result. Each required native role in those three profiles occurs exactly once, all entries are `application/json`, and no extra roles are allowed.
+
+| Profile | Exact `result` fields and semantic limits |
+|---|---|
+| `drift.gate@1` | `{gate, proof, behavior, assurance, requirement}` plus optional `{scope_restricted, unverified_surface, waivers, warnings}` (aligned with DRIFT open `evidence/1`). `gate` is `green` or `not_green`; `proof` is `missing`, `red`, `bound`, `verified`, or `killed`. `behavior` carries `dr2b:`, `assurance` carries `dr2a:`, `requirement` carries `dr2r:` or contract-level `dr2b:sha256:<64 hex>`, and `native` contains a `verdict`. Positive support requires an authenticated binding to the snapshot and requirement. Preserve the native proof protocol, typed `waivers`, `scope_restricted`, and `unverified_surface`: `bound` is not `verified`, non-empty `waivers` never discharge an obligation (`waived_obligation_not_proof`), `scope_restricted: true` cannot satisfy `universal`, and an aggregate green gate does not supply missing proof. |
+| `countergreen.replay@1` | `{base, replay_status, semantic_status, completion_state}`. `base` is a Git SHA-1 or SHA-256 snapshot matching `subject.snapshot`'s Git prefix; `subject.snapshot` identifies HEAD. Quantifier is `single`, `tested_cases`, or `bounded`; native roles are `record` and `receipt`. A replay never discharges an obligation. A complete, execution-bound witness may qualify or contest an applicable claim: `gap_witness` does not establish a defect on HEAD or refute `tests_passed`. `quote_verified` does not prove applicability, and an incomplete or unbound replay cannot contest a claim. Preserve the native `owner_decision: null`. |
+| `drift.challenge@1` | `{behavior, commit_id, reveal_id, beacon_id, round, committed_at_round, generator_id, generator_version, generator_digest, challenge_digest, ledger_head, attempts, failed_attempts, binding_verified, status}`. `behavior` is `dr2b:sha256:<64 lowercase hex>`; the other IDs and digests are plain SHA-256 except for the nonempty text fields `beacon_id`, `generator_id`, and `generator_version`. `round` is a safe integer ≥ 1; the other counts are safe integers ≥ 0. `binding_verified` is boolean. Native roles are `challenge`, `commit`, and `ledger`. |
+| `drift.tombstone@1` | `{authority_external, rollback_protected, checked_at, observed_window_start, observed_window_end, constraints_checked, inventory_epoch, list_epoch, min_list_epoch, must_cease_by_violations, must_not_reappear_violations, environment, list_head, target_snapshot, status}`. Authority and rollback fields are booleans; the three time fields are UTC. Check and epoch counts are safe integers ≥ 1, violation counts ≥ 0. `environment` is nonempty text, `list_head` is a SHA-256 digest, and `target_snapshot` is a snapshot digest. Quantifier is `single`, `tested_cases`, or `bounded`; native roles are `inventory`, `list`, and `verdict`. |
+
+**Countergreen replay vocabulary** (shared with native `countergreen.receipt/1` and DRIFT main):
+
+- `completion_state`: `completed`, `partial`, `failed`, `safely_aborted`.
+- `replay_status`: `baseline_stable`, `variant_survives`, `candidate_passes`, `candidate_assert_fails`, `inconclusive`.
+- `semantic_status`: `gap_witness`, `defect_witness`, `behavioral_divergence`, `unresolved_policy`, `variant_already_caught`, `candidate_non_discriminating`, `invalid_oracle`, `inconclusive`.
+
+**DARKMATTER:** An applicable `failed` result refutes `drift.challenge:<behavior>`. Only `passed` with `binding_verified: true`, zero failed attempts, and a non-null execution digest supports that obligation. An unbound pass or a status of `aborted`, `beacon_unavailable`, `round_future`, `round_consumed`, `replay_detected`, `ledger_fork`, `generator_drift`, `authority_not_independent`, `reveal_invalid`, or `commit_invalid` is diagnostic (`challenge_not_established`). The receipt concerns only the fixed artifact in this challenge context. It neither manages a beacon nor establishes the absence of new regressions.
+
+**TOMBSTONE:** An applicable `must_cease_by_violated` or `must_not_reappear_violated` status, or any nonzero violation count, refutes `drift.tombstone:<environment>`. Only `compliant` with both authority/rollback flags true, `list_epoch >= min_list_epoch`, matching subject environment and snapshot, and a non-null execution digest supports that obligation. Other outcomes are diagnostic (`tombstone_not_compliant`), including `advisory_no_external_authority`, `list_epoch_stale`, `list_fork_or_tampered`, `snapshot_mismatch`, `inventory_stale`, `inventory_missing`, and `receipt_reused`. The result checks only applicable temporal rollout constraints; Assertide neither enforces rollback nor authorizes a release.
+
+## Slice 3 applicability profile (HALF-LIFE)
+
+`applicability.shift@1` binds a distribution-shift observation to its subject and audit epoch. Its closed `result` requires exactly `{population, epoch, metric, observed_shift, covered_share, status}`: the first three are nonempty strings; `observed_shift` is a nonnegative number; `covered_share` is `null` or a number in `[0, 1]`; `status` is `measured` or `inconclusive`. For either status, `context.execution` is a non-null `sha256:<64 lowercase hex>` digest, and `native` must contain an `audit` entry binding the original audit bytes by digest.
+
+The external owner pins the consumer's `policy.applicability`: `population`, `metric`, `max_shift`, and `require_current_shift_audit`. Only a current, authenticated, applicable measurement can be compared with the pinned `max_shift`; exceeding it yields `distribution_shift_exceeded`. The mechanism supplies no default threshold. If the policy requires a current audit, an absent qualifying measurement leaves applicability unestablished. Neither an `inconclusive` audit nor an unsigned audit classified as `advisory` establishes applicability. `covered_share` is monitoring coverage, **never** a probability of correctness.
+
+TTL (`valid_until`; `expired_evidence` at or after the exclusive boundary) and measured distribution shift are independent. Unexpired evidence can lose applicability due to shift; a favorable shift measurement cannot restore expired evidence, and expiry alone does not establish shift. Shift invalidation propagates along declared dependencies through `ReverseIndex` and flags affected active external decisions `needs_review` without mutating historical seals or granting authority.
+
+## Reverse index and deterministic replay
+
+Keep receipts, events, and verdicts in an immutable append-only JSONL ledger; write a new record for a changed assessment. Index declared dependencies in reverse as `input → receipt → verdict → external_decision`. A material change, expiry, or authorized event schedules transitive dependents for reevaluation. Replay with the same ledger inputs, consumer policy, trust policy, and pinned review instant produces the same result.
+
+Inspect incoming events as well as a target's own dependencies. A trusted, applicable challenge opens a conflict, not a refutation. Authorized revocation removes current support; supersession triggers a fresh assessment without transferring dependencies automatically. Unauthorized events are diagnostics only. Recompute using alternative admissible support where possible; loss of support is not proof of falsity. Emit `needs_review` for affected external decisions without mutating them or historical verdicts or executing any action. Only declared dependencies are covered.
+
+## Kernel laws
+
+1. **Non-escalation:** Never turn a report into an observation, sampled evidence into a universal result, a pass into correctness, or correctness into permission.
+2. **Scope preservation:** Match subject, snapshot, domain, environment, and quantifier; require an explicit pinned inclusion rule to infer beyond equality.
+3. **Provenance conservation:** Preserve native byte digests, verifier identity, transitive sources, and dependencies; derivation adds a step, not a new root.
+4. **Temporal validity:** Evaluate at the trusted fixed instant in the pinned context; a historical observation need not apply now.
+5. **Independence:** Count distinct admissible roots, not copies, signatures, or models; unknown or shared roots cannot fill an independence requirement.
+6. **Non-circularity:** Neither direct nor transitive dependence on the claim can establish that claim; cycles contribute no support.
+7. **Counterevidence:** Seek applicable adverse evidence, including later events; distinguish conflict from refutation and exclude out-of-scope contrary records.
+8. **Authority separation:** Integrity, admissibility, and operational mandate are separate. An external owner decides; Assertide never grants permission.
+
+## Slice 0 predicates
+
+| Predicate | Admission boundary |
+|---|---|
+| `tests_passed` | The required nonempty test run passed for the exact snapshot and pinned suite, environment, and execution context. |
+| `fix_verified_for_scope` | The specified fix checks passed for the required cases at the relevant snapshot and within the declared policy scope; disclose unverified surface. |
+| `task_completed` | The owner-pinned task obligations are all discharged at the required scope, with the required independence. Neither narrative nor a waiver discharges an obligation. |
+
+## Reproducibility pins
+
+- Baseline B1: `applied-epistemic-engineering==1.6.0`, with `spec-kit-aee v1.5.2` for the native workflow.
+- Baseline B2: `protocolith==0.7.0`, successor to ClaimBound Evidence. Document applicability and comparability rather than assuming equivalence.
+- Host pin: Copilot CLI `1.0.122`. Use one pinned model and common context, access, and limits across compared runs.
+
+These are reproduction pins, not runtime dependencies, validation results, or evidence that the benchmark ran.

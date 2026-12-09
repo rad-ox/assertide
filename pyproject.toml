@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "assertide"
+version = "0.1.0"
+description = "Evidence-bound claim admissibility and invalidation kernel (standalone, stdlib-only, action_authority=none)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+scripts = { assertide = "assertide.cli:main" }
+
+[project.urls]
+Homepage = "https://github.com/rad-ox/assertide"
+Repository = "https://github.com/rad-ox/assertide"
+Issues = "https://github.com/rad-ox/assertide/issues"
+
+[tool.setuptools.packages.find]
+include = ["assertide*"]

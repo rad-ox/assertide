@@ -1,0 +1,13 @@
+{
+  "vectors": [
+    {"classification":"admissible","matched_key_id":"k-ed25519-1","name":"valid_ed25519","principal":"ci-primary@assertide.test","reason":"signature_verified","receipt":"receipts/valid_ed25519.json","signature":"signatures/valid_ed25519.sig"},
+    {"classification":"admissible","matched_key_id":"k-ecdsa-1","name":"valid_ecdsa","principal":"ci-secondary@assertide.test","reason":"signature_verified","receipt":"receipts/valid_ecdsa.json","signature":"signatures/valid_ecdsa.sig"},
+    {"classification":"quarantined","matched_key_id":null,"name":"wrong_namespace","principal":"ci-primary@assertide.test","reason":"signature_verification_failed","receipt":"receipts/valid_ed25519.json","signature":"signatures/wrong_namespace.sig"},
+    {"classification":"quarantined","matched_key_id":null,"name":"wrong_principal","principal":"wrong-principal@assertide.test","reason":"wrong_principal","receipt":"receipts/valid_ed25519.json","signature":"signatures/valid_ed25519.sig"},
+    {"classification":"quarantined","matched_key_id":"k-revoked-1","name":"revoked_key","principal":"ci-revoked@assertide.test","reason":"revoked_key","receipt":"receipts/revoked_key.json","signature":"signatures/revoked_key.sig"},
+    {"classification":"quarantined","matched_key_id":null,"name":"tampered_body","principal":"ci-primary@assertide.test","reason":"signature_verification_failed","receipt":"receipts/tampered_body.json","signature":"signatures/valid_ed25519.sig"},
+    {"classification":"advisory","matched_key_id":null,"name":"unsigned_advisory","principal":"ci-primary@assertide.test","reason":"unsigned_advisory","receipt":"receipts/unsigned_advisory.json","signature":null},
+    {"classification":"advisory","matched_key_id":null,"name":"unknown_profile_advisory","principal":"ci-primary@assertide.test","reason":"unknown_profile","receipt":"receipts/unknown_profile_advisory.json","signature":null},
+    {"classification":"quarantined","matched_key_id":null,"name":"untrusted_issuer","principal":"ci-primary@assertide.test","reason":"untrusted_issuer","receipt":"receipts/untrusted_issuer.json","signature":"signatures/untrusted_issuer.sig"}
+  ]
+}

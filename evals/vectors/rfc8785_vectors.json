@@ -1,0 +1,80 @@
+{
+  "sources": [
+    "RFC 8785 sections 3.2.2–3.2.3 and Appendix B (ECMAScript binary64 spelling)",
+    "PERIMETER_AND_ROADMAP.md section 3 (evidence/1 ID and envelope constraints)"
+  ],
+  "positive": [
+    {"name": "zero", "raw": "0.0", "canonical": "0"},
+    {"name": "negative_zero", "raw": "-0.0", "canonical": "0"},
+    {"name": "minimum_subnormal", "raw": "5e-324", "canonical": "5e-324"},
+    {"name": "below_fixed_threshold", "raw": "1e-7", "canonical": "1e-7"},
+    {"name": "fixed_threshold", "raw": "1e-6", "canonical": "0.000001"},
+    {"name": "largest_decade_in_fixed", "raw": "1e+20", "canonical": "100000000000000000000"},
+    {"name": "first_decade_in_exponent", "raw": "1e+21", "canonical": "1e+21"},
+    {"name": "rounded_binary64", "raw": "333333333.33333329", "canonical": "333333333.3333333"},
+    {"name": "explicit_positive_exponent", "raw": "1e30", "canonical": "1e+30"},
+    {"name": "fraction", "raw": "4.5", "canonical": "4.5"},
+    {"name": "maximum_finite", "raw": "1.7976931348623157e+308", "canonical": "1.7976931348623157e+308"},
+    {
+      "name": "supplementary_before_bmp_private_use",
+      "raw": "{\"\\uE000\":1,\"\\uD800\\uDC00\":2}",
+      "canonical": "{\"𐀀\":2,\"\":1}"
+    },
+    {
+      "name": "rfc_section_3_2_3_key_order_recursive",
+      "raw": "[{\"€\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"😀\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\"}]",
+      "canonical": "[{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}]"
+    },
+    {
+      "name": "all_c0_controls_and_quotes",
+      "raw": "\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\u0008\\u0009\\u000A\\u000B\\u000C\\u000D\\u000E\\u000F\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001A\\u001B\\u001C\\u001D\\u001E\\u001F\\u0022\\u005C\\/\"",
+      "canonical": "\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\\\"\\\\/\""
+    },
+    {
+      "name": "literal_utf8_no_normalization",
+      "raw": "[\"é\",\"e\\u0301\",\" \",\"😀\"]",
+      "canonical": "[\"é\",\"é\",\" \",\"😀\"]"
+    },
+    {
+      "name": "domain_separated_numeric_id",
+      "raw": "{ \"z\":1E21, \"a\":-0.0 }",
+      "canonical": "{\"a\":0,\"z\":1e+21}",
+      "evidence_id": "sha256:a83b51c1f43f1beda04ad168987123e0c0c9600b9effe48f8f3a0578257ccd60"
+    },
+    {
+      "name": "domain_separated_utf8_id",
+      "raw": "{\"\\uE000\":\"é\",\"\\uD800\\uDC00\":\"e\\u0301\"}",
+      "canonical": "{\"𐀀\":\"é\",\"\":\"é\"}",
+      "evidence_id": "sha256:4b8769e5151cedbfb61ba65c4ec81cc0860691859530163efa67f43b7e277e65"
+    }
+  ],
+  "negative": [
+    {"name": "duplicate_nested_decoded_key", "stage": "parse", "raw": "{\"a\":{\"key\":1,\"\\u006bey\":2}}", "error": "duplicate JSON key"},
+    {"name": "nan", "stage": "parse", "raw": "[NaN]", "error": "non-finite"},
+    {"name": "positive_infinity", "stage": "parse", "raw": "[Infinity]", "error": "non-finite"},
+    {"name": "negative_infinity", "stage": "parse", "raw": "[-Infinity]", "error": "non-finite"},
+    {"name": "overflow_to_infinity", "stage": "parse", "raw": "1e309", "error": "finite"},
+    {"name": "lone_high_surrogate", "stage": "parse", "raw": "\"\\uD800\"", "error": "lone surrogates"},
+    {"name": "unsorted_origins", "stage": "envelope", "replace": {"origins": ["origin-ci-secondary", "origin-ci-primary"]}, "error": "invalid_origins"},
+    {
+      "name": "unsorted_deps",
+      "stage": "envelope",
+      "replace": {"deps": [
+        {"rel": "supports", "ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+        {"rel": "derived_from", "ref": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+      ]},
+      "error": "invalid_dependencies"
+    },
+    {
+      "name": "unsorted_native",
+      "stage": "envelope",
+      "replace": {"native": [
+        {"role": "summary", "media_type": "application/json", "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+        {"role": "report", "media_type": "application/json", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+      ]},
+      "error": "invalid_native"
+    },
+    {"name": "expiry_equals_observation", "stage": "envelope", "replace": {"valid_until": "2031-02-03T10:00:00Z"}, "error": "invalid_timestamp"},
+    {"name": "expiry_before_observation", "stage": "envelope", "replace": {"valid_until": "2031-02-03T09:59:59Z"}, "error": "invalid_timestamp"}
+  ]
+}

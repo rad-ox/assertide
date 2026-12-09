@@ -1,0 +1,5 @@
+{
+  "id": "sha256:49cae7dd775aa5b2d635d09c2c4b151e3e87aec4544c34bb744624a2d98a3ac6",
+  "body": {"assumptions":[],"context":{"execution":"sha256:7b3e4a49120793ddfe4ca8d4eae51f06ff662378d503b4342750de775b7fc04a","policy":"sha256:ec8bedcacd75b7a4a33f81e27ded2d1eb9876e8fca6f19b060f27989dd93ee49"},"deps":[],"issuer":"ci-revoked","limitations":["synthetic conformance evidence"],"native":[{"digest":"sha256:5436b0461943655cd6da9325e6e2fce362abc161f9a22099ae7a7af387a8daf3","media_type":"application/json","role":"report"}],"observed_at":"2031-02-03T10:00:00Z","origins":["origin-ci-primary"],"profile":"ci.test_run@1","result":{"collected":3,"exit_code":0,"failed":0,"obligation":"synthetic-suite","outcome":"pass","passed":3},"schema":"evidence/1","subject":{"id":"slice1:synthetic-suite","scope":{"domain":"ci","environment":"fixture","quantifier":"tested_cases"},"snapshot":"git:sha1:1111111111111111111111111111111111111111"},"valid_until":"2031-02-03T11:00:00Z"},
+  "artifact_paths": {"report":"suite-pass.json"}
+}

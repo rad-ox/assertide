@@ -1,0 +1,35 @@
+{
+  "schema": "countergreen.receipt/1",
+  "record_sha256": "4470cac05f529ab9d2e24f09ef1aa82819e94ee291fda34fdf48c70ad2b52fef",
+  "policy_sha256": "cc51053c8011afe27f35338d40c4cb69696585dd7a1034fd4248b232eaba24b2",
+  "rules_version": "1",
+  "owner_decision": null,
+  "replay_status": "inconclusive",
+  "semantic_status": "inconclusive",
+  "attribution": "not_applicable",
+  "completion_state": "partial",
+  "reason": "Only the baseline observation is available.",
+  "oracle": {
+    "kind": "spec",
+    "ref": "cg-oracle-spec.md",
+    "quote": "A token is expired when the clock equals or exceeds its expiry instant.",
+    "quote_verified": true,
+    "blob_rev": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "blob_path": "cg-oracle-spec.md",
+    "blob_sha256": "76127aa91802f14f2e3b4b28ca132e4ba444904c6c66e7bca09ffc3c05be6070",
+    "whitespace_policy": "verbatim",
+    "source_modified_by_head": false
+  },
+  "module_provenance": [],
+  "phases": {
+    "suite_on_head": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "adapter": "pytest_junit", "outcome": "PASS", "test_ids": ["test_before_expiry", "test_after_expiry"], "failure_signature": ""},
+    "suite_on_variant": null,
+    "candidate_on_head": null,
+    "candidate_on_variant": null,
+    "combined_on_head": null,
+    "combined_on_variant": null,
+    "candidate_on_base": null
+  },
+  "sandbox": {"profile": "local_trusted", "backend": "worktree", "network_denied": false, "cleanup_verified": false},
+  "errors": []
+}

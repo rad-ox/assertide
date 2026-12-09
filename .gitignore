@@ -1,0 +1,11 @@
+/.build/
+/.toolchain/
+__pycache__/
+*.pyc
+.pytest_cache/
+.drift-work/
+/.tmp/
+*.egg-info/
+/dist/
+/build/
+.assertide-bench-*/
