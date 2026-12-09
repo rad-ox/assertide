@@ -203,11 +203,17 @@ class SprintABReleaseUX(unittest.TestCase):
         return verdict
 
     def test_skipped_tests_partial_outcome_max_skipped_min_collected_and_case_census(self):
-        for name, quantifier, policy, decision in (
-            ("default", "tested_cases", None, "defer"),
-            ("at-budget", "tested_cases", {"max_skipped": 3}, "allow"),
-            ("over-budget", "tested_cases", {"max_skipped": 2}, "defer"),
-            ("universal", "universal", {"max_skipped": 3}, "defer"),
+        for name, quantifier, policy, reason in (
+            ("default", "tested_cases", None, "tests_skipped_or_not_run"),
+            ("at-budget", "tested_cases", {"max_skipped": 3}, None),
+            ("over-budget", "tested_cases", {"max_skipped": 2}, "tests_skipped_or_not_run"),
+            ("universal", "universal", {"max_skipped": 3}, "tests_skipped_or_not_run"),
+            ("default-with-floor", "tested_cases", {"min_collected": {"suite_tests": 11}},
+             "tests_skipped_or_not_run"),
+            ("at-budget-with-floor", "tested_cases", {"max_skipped": 3, "min_collected": {"suite_tests": 11}},
+             "insufficient_collected_tests"),
+            ("at-budget-with-census", "tested_cases", {"max_skipped": 3, "required_case_ids": {"suite_tests": ["A"]}},
+             "missing_required_case_ids"),
         ):
             with self.subTest(skip_policy=name):
                 case = self.work / name
@@ -220,8 +226,7 @@ class SprintABReleaseUX(unittest.TestCase):
                                   result["failed"], result["exit_code"]), ("partial", 10, 7, 0, 0))
                 self.assertIn("skipped: 3", body["limitations"])
                 self.sign(case, receipt)
-                reason = "tests_skipped_or_not_run" if decision == "defer" else None
-                self.review(case, decision, reason)
+                self.review(case, "defer" if reason else "allow", reason)
 
         for floor, decision, reason in ((10, "defer", "insufficient_collected_tests"), (4, "allow", None)):
             with self.subTest(min_collected=floor):
@@ -247,6 +252,25 @@ class SprintABReleaseUX(unittest.TestCase):
                 self.assertEqual("duplicate_case_ids: 1" in receipt["body"]["limitations"], names[1] == "A")
                 self.sign(case, receipt)
                 self.review(case, decision, reason)
+
+    def test_failing_test_run_refutes_despite_min_collected_or_case_census(self):
+        for field, requirement, names, options in (
+            ("min_collected", 10, [f"check-{n}" for n in range(10)], ()),
+            ("required_case_ids", ["A", "B"], ["A", "B"], ("--record-case-ids",)),
+        ):
+            with self.subTest(policy=field):
+                case = self.work / field
+                self.init_case(case, policy={field: {"suite_tests": requirement}})
+                good, = self.ingest(case, "git-ci", junit(case, names), *options)
+                counts = {"collected": 2, "passed": 1, "failed": 1, "exit_code": 1}
+                bad, = self.ingest(case, "git-ci", write_json(case / "artifacts/failing.json", counts))
+                self.assertEqual(bad["body"]["result"], {
+                    "obligation": "suite_tests", "outcome": "fail", **counts,
+                })
+                self.assertEqual(bad["body"]["subject"]["snapshot"], SNAPSHOT)
+                self.sign(case, good, bad)
+                verdict = self.review(case, "deny", "test_assertion_failed", supports=[])
+                self.assertEqual(verdict["status"], "refuted")
 
     def test_zero_friction_init_ingest_case_sign_review_and_ttfv(self):
         self.init_case(self.work / "no authentication", authenticate=False)
@@ -374,6 +398,37 @@ class SprintABReleaseUX(unittest.TestCase):
                     self.assertIn("sarif_revision_missing", body["limitations"])
                 self.sign(case, receipt)
                 self.review(case, decision, reason)
+
+    def test_sarif_adapter_requires_revision_provenance_on_every_run(self):
+        for name, revisions, first_revision, missing, revision in (
+            ("omitted", {}, HEAD, True, None),
+            ("empty", {"versionControlProvenance": []}, HEAD, True, None),
+            ("no-revision-ids", {"versionControlProvenance": [{}, {"revisionId": None}, {"revisionId": ""}]},
+             HEAD, True, None),
+            ("missing-and-mismatch", {}, PREV, True, PREV),
+            ("both-current", {"versionControlProvenance": [{"revisionId": SNAPSHOT}]}, HEAD, False, HEAD),
+        ):
+            with self.subTest(provenance=name):
+                case = self.work / name
+                self.init_case(case, obligations=["security_scan"])
+                report = write_json(case / "artifacts/multi.sarif", {"version": "2.1.0", "runs": [
+                    {"tool": {"driver": {"name": "codeql"}}, "results": [],
+                     "versionControlProvenance": [{"revisionId": first_revision}]},
+                    {"tool": {"driver": {"name": "semgrep"}}, "results": [], **revisions},
+                ]})
+                receipt, = self.ingest(case, "sarif", report)
+                body = receipt["body"]
+                result = body["result"]
+                self.assertEqual(result["outcome"], "stale_revision" if missing else "pass")
+                self.assertEqual((result["runs_checked"], result["errors"], result["revision_id"]), (2, 0, revision))
+                self.assertEqual("sarif_revision_missing" in body["limitations"], missing)
+                if first_revision == PREV:
+                    self.assertIn(f"sarif_revision_mismatch: {PREV} != {SNAPSHOT}", body["limitations"])
+                self.sign(case, receipt)
+                if missing:
+                    self.review(case, "defer", "sarif_revision_mismatch", supports=[])
+                else:
+                    self.review(case, "allow", supports=[receipt])
 
     def test_gh_actions_adapter_pass_skipped_failed_stale_and_unimmutable_release(self):
         for name, job, head, outcome, decision, reason in (

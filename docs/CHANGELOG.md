@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1 (2026-12-10)
+
+- Apply `min_collected` and `required_case_ids` only to supporting test receipts. Failing or empty test runs still refute the claim, even alongside a passing receipt.
+- Require revision provenance for every SARIF 2.1.0 run. Reports with a missing or mismatched run revision yield `stale_revision` and cannot discharge the scan obligation.
+- Pin CI to the Node 24 releases of `actions/checkout` (v7.0.1) and `actions/setup-python` (v7.1.0).
+
 ## v0.1.0 (2026-12-09) — Initial Public Preview (MIT)
 
 - **Standalone `evidence/1` kernel (`assertide/`):** Python 3.11+ standard-library-only verification (`dependencies = []`), RFC 8785 canonicalization (JCS), OpenSSH `sshsig` detached signature verification via system `ssh-keygen -Y` with pure-stdlib header pre-filtering and parallel `VerificationCache`, mandatory external policy pinning, and `action_authority: "none"` throughout.

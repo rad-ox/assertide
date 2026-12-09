@@ -30,7 +30,7 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
         raise AdapterError("SARIF report must contain at least one run")
     tools, revisions = set(), []
     levels: Counter[str] = Counter()
-    suppressed = 0
+    suppressed = missing_revision_runs = 0
     for run in runs:
         tool = run.get("tool", {})
         driver = tool.get("driver", {}) if isinstance(tool, dict) else None
@@ -41,12 +41,16 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
             raise AdapterError("SARIF tool.driver.name must be a string")
         if name:
             tools.add(name)
+        run_revs = []
         for entry in _objects(run.get("versionControlProvenance", []), "versionControlProvenance"):
             revision = entry.get("revisionId")
             if revision is not None and not isinstance(revision, str):
                 raise AdapterError("SARIF revisionId must be a string")
             if revision:
-                revisions.append(revision)
+                run_revs.append(revision)
+        if not run_revs:
+            missing_revision_runs += 1
+        revisions.extend(run_revs)
         for finding in _objects(run.get("results", []), "results"):
             if _objects(finding.get("suppressions", []), "suppressions"):
                 suppressed += 1
@@ -61,18 +65,19 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
     mismatch = next((rev for rev in revisions if rev != snapshot and not (
         re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", rev) and rev.lower() == expected_hex
     )), None)
-    if not revisions:
+    if missing_revision_runs:
         limitations.append("sarif_revision_missing")
-    elif mismatch is not None:
+    if mismatch is not None:
         limitations.append(f"sarif_revision_mismatch: {mismatch} != {snapshot}")
     if suppressed:
         limitations.append(f"sarif_suppressed: {suppressed}")
+    stale = not revisions or missing_revision_runs > 0 or mismatch is not None
     return {
         "tool": ",".join(sorted(tools)) or "unknown",
-        "revision_id": mismatch or (revisions[0] if revisions else None),
+        "revision_id": mismatch if mismatch is not None else (None if missing_revision_runs else revisions[0]),
         "errors": levels["error"], "warnings": levels["warning"], "notes": levels["note"] + levels["none"],
         "runs_checked": len(runs),
-        "outcome": "stale_revision" if not revisions or mismatch is not None else "fail" if levels["error"] else "pass",
+        "outcome": "stale_revision" if stale else "fail" if levels["error"] else "pass",
     }, limitations
 
 

@@ -292,11 +292,11 @@ def _build_policy_rejection(body: dict, policy: dict, obligation: str, *, positi
         if (profile == "ci.gh_actions@1" and policy.get("require_immutable_release")
                 and vote.get("release_immutable") is not True):
             return "release_tag_not_immutable"
-    if profile == "ci.test_run@1":
-        if vote["collected"] < policy.get("min_collected", {}).get(obligation, 0):
-            return "insufficient_collected_tests"
-        if not set(policy.get("required_case_ids", {}).get(obligation, ())) <= set(vote.get("case_ids") or ()):
-            return "missing_required_case_ids"
+        if profile == "ci.test_run@1":
+            if vote["collected"] < policy.get("min_collected", {}).get(obligation, 0):
+                return "insufficient_collected_tests"
+            if not set(policy.get("required_case_ids", {}).get(obligation, ())) <= set(vote.get("case_ids") or ()):
+                return "missing_required_case_ids"
     return None
 
 

@@ -11,7 +11,7 @@
 </p>
 
 > **The tests are green. How far does the evidence actually reach?**  
-> **ASSERTIDE** is a deterministic, zero-dependency `evidence/1` claim verifier and Agent Skill (`v0.1.0` public preview). Given Git/CI, SARIF, GitHub Actions, DRIFT, Countergreen, or distribution-shift receipts, it computes exactly what a scoped completion claim is justified to say (`allow` / `defer` / `deny`), propagates invalidations through an immutable ledger, and never grants operational authority (`action_authority: "none"`).
+> **ASSERTIDE** is a deterministic, zero-dependency `evidence/1` claim verifier and Agent Skill (`v0.1.1` public preview). Given Git/CI, SARIF, GitHub Actions, DRIFT, Countergreen, or distribution-shift receipts, it computes exactly what a scoped completion claim is justified to say (`allow` / `defer` / `deny`), propagates invalidations through an immutable ledger, and never grants operational authority (`action_authority: "none"`).
 
 <p align="center">
   <a href="#5-second-demo">5-Second Demo</a> ·
@@ -136,7 +136,7 @@ assertide verify-ledger --ledger ledger.jsonl --checkpoint 'sha256:HEX:BYTE_COUN
 Run deterministic, zero-build reviews directly in GitHub Actions with [`.github/actions/assertide-review/action.yml`](.github/actions/assertide-review/action.yml) (`mode: shadow` by default; `mode: gate` opt-in; always `action_authority: none`):
 
 ```yaml
-- uses: rad-ox/assertide/.github/actions/assertide-review@v0.1.0
+- uses: rad-ox/assertide/.github/actions/assertide-review@v0.1.1
   with:
     case-dir: path/to/dossier
     format: brief
@@ -169,7 +169,7 @@ Runs all smoke and unit suites (Python 3.11+ stdlib only), SVG XML validation, t
 
 ## Preview Status & Documentation
 
-`v0.1.0` is an **initial public preview** verified locally on Python 3.11 and 3.14; prospective multi-repository external shadow piloting remains open before `v1.0`.
+`v0.1.1` is an **initial public preview** verified locally on Python 3.11 and 3.14; prospective multi-repository external shadow piloting remains open before `v1.0`.
 
 - [Agent Skill (`SKILL.md`)](SKILL.md)
 - [Protocol `evidence/1`](references/protocol-evidence-v1.md) · [JSON Schema](schemas/evidence-v1.schema.json)
