@@ -25,7 +25,7 @@ L'oracolo sui 200 dossier ha impiegato **3,59 s**: 48 `allow`, 113 `defer`, 39 `
 
 ## Verifica locale
 
-Comandi nella [verifica locale del README](../README.md#verifica-locale), eseguiti dalla radice con `PYTHONDONTWRITEBYTECODE=1`.
+Comandi nella [verifica locale del README](../README.md#local-verification), eseguiti dalla radice con `PYTHONDONTWRITEBYTECODE=1`.
 
 | Suite | Test | Falliti | Errori | Saltati | Uscita |
 |---|---:|---:|---:|---:|---:|

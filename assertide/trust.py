@@ -12,7 +12,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import Future, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
@@ -22,10 +22,12 @@ from types import MappingProxyType
 from typing import Any, TypeVar
 
 from .envelope import (
-    CHALLENGE_PROFILE, GH_ACTIONS_PROFILE, SARIF_PROFILE, SCHEMA_ID, SHIFT_PROFILE, TOMBSTONE_PROFILE,
-    EnvelopeCheckResult, validate_envelope,
+    CHALLENGE_PROFILE, GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE, QUANTIFIER_RANK, SARIF_PROFILE, SCHEMA_ID,
+    SHIFT_PROFILE, TOMBSTONE_PROFILE, EnvelopeCheckResult, validate_envelope,
 )
-from .jcs import JCSError, SHA256_PATTERN, load_strict_json, sha256_bytes, signing_payload
+from .jcs import JCSError, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes, signing_payload
+from .keelpin import PROFILE as KEELPIN_PROFILE, native_problem as _keelpin_native_problem, vote as _keelpin_vote
+from .riskweir import PROFILE as RISKWEIR_PROFILE, native_problem as _riskweir_native_problem, vote as _riskweir_vote
 
 
 SSHSIG_NAMESPACE = SCHEMA_ID
@@ -39,7 +41,12 @@ _PRINCIPAL = re.compile(r"[A-Za-z0-9_.@+-]+")
 _SUPPORT_PROFILES = frozenset({
     "ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "drift.gate@1", "countergreen.replay@1",
     CHALLENGE_PROFILE, TOMBSTONE_PROFILE, SHIFT_PROFILE, SARIF_PROFILE, GH_ACTIONS_PROFILE,
+    GH_ATTESTATION_PROFILE, KEELPIN_PROFILE, RISKWEIR_PROFILE,
 })
+_NATIVE_PROJECTIONS = {
+    KEELPIN_PROFILE: (_keelpin_native_problem, _keelpin_vote),
+    RISKWEIR_PROFILE: (_riskweir_native_problem, _riskweir_vote),
+}
 
 
 class TrustPolicyError(ValueError):
@@ -165,6 +172,137 @@ class TrustPolicy:
     def check_policy(self, policy_bytes: bytes) -> None:
         """Require a matching consumer-policy pin before evaluating its bytes."""
         _check_pin(self.pinned_policy_digest, policy_bytes)
+
+
+@dataclass(frozen=True)
+class TrustConfig:
+    """External owner-controlled policy and trust configuration (mechanism/policy split)."""
+
+    trust_root_id: str
+    policy: Mapping[str, Any]
+    policy_bytes: bytes
+    trust: TrustPolicy
+    trust_bytes: bytes
+    config_digest: str
+    scope_defaults: Mapping[str, str]
+
+
+def _read_external_regular_file(path: Path, candidate_roots: Iterable[Path]) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise TrustPolicyError(f"cannot load trust config {path}: {exc}") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise TrustPolicyError(f"trust config must not be a symbolic link: {path}")
+    if not stat.S_ISREG(st.st_mode):
+        raise TrustPolicyError(f"trust config must be a regular file: {path}")
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise TrustPolicyError(f"cannot resolve trust config {path}: {exc}") from exc
+    for root in candidate_roots:
+        try:
+            boundary = Path(root).resolve()
+        except OSError:
+            continue
+        if resolved.is_relative_to(boundary):
+            raise TrustPolicyError(
+                f"trust config must be external to the candidate repository and dossier: {path}"
+            )
+    try:
+        fd = os.open(path, flags)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise TrustPolicyError(f"trust config must be a regular file: {path}")
+            if info.st_size > MAX_ARTIFACT_BYTES:
+                raise TrustPolicyError("trust config exceeds maximum size")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                raw = stream.read(MAX_ARTIFACT_BYTES + 1)
+            if len(raw) > MAX_ARTIFACT_BYTES:
+                raise TrustPolicyError("trust config exceeds maximum size")
+            return raw
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise TrustPolicyError(f"cannot read trust config {path}: {exc}") from exc
+
+
+def load_trust_config(
+    path: str | Path, *, candidate_roots: Iterable[Path] = (),
+    policy_validator: Callable[[bytes], dict[str, Any]] | None = None,
+) -> TrustConfig:
+    """Load and validate an external trust-config file; fail closed if missing or invalid."""
+    raw = _read_external_regular_file(Path(path), candidate_roots)
+    try:
+        parsed = load_strict_json(raw)
+    except JCSError as exc:
+        raise TrustPolicyError(f"invalid trust config JSON: {exc}") from exc
+    cfg = _object(parsed, {"schema", "trust_root_id", "policy", "trust"}, {"scope_defaults"}, "trust config")
+    if cfg["schema"] != "assertide.trust_config/1" or not _text(cfg["trust_root_id"]):
+        raise TrustPolicyError("trust config requires schema 'assertide.trust_config/1' and non-empty trust_root_id")
+    if not isinstance(cfg["policy"], dict):
+        raise TrustPolicyError("trust config policy must be a JSON object")
+    try:
+        policy_bytes = jcs_bytes(cfg["policy"])
+    except JCSError as exc:
+        raise TrustPolicyError(f"invalid trust config policy: {exc}") from exc
+    if policy_validator is None:
+        from .graph import _validate_policy
+
+        policy_validator = _validate_policy
+    try:
+        policy_obj = policy_validator(policy_bytes)
+    except ValueError as exc:
+        raise TrustPolicyError(f"invalid trust config policy: {exc}") from exc
+
+    trust_section = _object(
+        cfg["trust"], {"allowed_algorithms", "trusted_origins", "issuers"},
+        {"revoked_key_ids", "pinned_policy_digest"}, "trust config trust",
+    )
+    computed_pin = sha256_bytes(policy_bytes)
+    if "pinned_policy_digest" in trust_section:
+        _check_pin(_digest(trust_section["pinned_policy_digest"]), policy_bytes)
+    trust_obj: dict[str, Any] = {
+        "schema": "assertide.trust/1",
+        "trust_root_id": cfg["trust_root_id"],
+        "allowed_algorithms": trust_section["allowed_algorithms"],
+        "trusted_origins": trust_section["trusted_origins"],
+        "issuers": trust_section["issuers"],
+        "pinned_policy_digest": computed_pin,
+    }
+    if "revoked_key_ids" in trust_section:
+        trust_obj["revoked_key_ids"] = trust_section["revoked_key_ids"]
+    trust_bytes = jcs_bytes(trust_obj)
+    trust_policy = load_trust_policy(trust_bytes, policy_bytes=policy_bytes)
+    if not trust_policy.trusted_origins or not trust_policy.issuers:
+        raise TrustPolicyError("trust config requires at least one trusted origin and one issuer")
+    for name, issuer in trust_policy.issuers.items():
+        has_key = any(key.algorithm in trust_policy.allowed_algorithms for key in issuer.public_keys)
+        if not has_key and not issuer.runner_attested_profiles:
+            raise TrustPolicyError(f"trust config issuer {name!r} has no allowed public key or runner-attested profile")
+
+    scope_defaults: dict[str, str] = {}
+    if "scope_defaults" in cfg:
+        raw_scope = _object(cfg["scope_defaults"], set(), {"domain", "environment", "quantifier"},
+                            "trust config scope_defaults")
+        for key, value in raw_scope.items():
+            if not _text(value):
+                raise TrustPolicyError(f"trust config scope_defaults.{key} must be a non-empty string")
+            if key == "quantifier" and value not in QUANTIFIER_RANK:
+                raise TrustPolicyError("trust config scope_defaults.quantifier must be a known quantifier")
+            scope_defaults[key] = value
+
+    return TrustConfig(
+        trust_root_id=cfg["trust_root_id"],
+        policy=MappingProxyType(policy_obj),
+        policy_bytes=policy_bytes,
+        trust=trust_policy,
+        trust_bytes=trust_bytes,
+        config_digest=sha256_bytes(raw),
+        scope_defaults=MappingProxyType(scope_defaults),
+    )
 
 
 def _read_policy(path_or_bytes: str | Path | bytes) -> Any:
@@ -509,6 +647,18 @@ def _artifact_parts(name: Any) -> tuple[str, ...]:
     return parts
 
 
+def _resolve_trusted_root(path: Path) -> Path:
+    root = Path(path).absolute()
+    if ".." in root.parts:
+        raise ValueError("root directory cannot traverse a parent")
+    # Allow OS aliases in trusted ancestors, but leave the directory itself
+    # (and all untrusted paths below it) for the no-follow descriptor walk.
+    try:
+        return root.parent.resolve(strict=True) / root.name
+    except RuntimeError as exc:
+        raise ValueError("root directory has a symlink loop") from exc
+
+
 def _open_directory(parts: tuple[str, ...], *, root_fd: int | None = None) -> int:
     """Walk relative to pinned directories; never follow a replaced path component."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -525,7 +675,8 @@ def _open_directory(parts: tuple[str, ...], *, root_fd: int | None = None) -> in
 
 
 def _verify_artifact(root_fd: int, parts: tuple[str, ...],
-                     cache: VerificationCache | None) -> tuple[str | None, str | None]:
+                     cache: VerificationCache | None,
+                     contents: bytearray | None = None) -> tuple[str | None, str | None]:
     parent = _open_directory(parts[:-1], root_fd=root_fd)
     try:
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
@@ -543,6 +694,8 @@ def _verify_artifact(root_fd: int, parts: tuple[str, ...],
                 remaining = MAX_ARTIFACT_BYTES
                 while remaining and (chunk := stream.read(min(remaining, 256 * 1024))):
                     digest.update(chunk)
+                    if contents is not None:
+                        contents.extend(chunk)
                     remaining -= len(chunk)
                 if remaining == 0 and stream.read(1):
                     return None, "artifact_too_large"
@@ -562,7 +715,8 @@ def _artifact_error(exc: OSError | ValueError | KeyError | TypeError) -> str:
 
 
 def verify_artifacts(native: list[dict], artifact_paths: dict[str, str] | None,
-                     artifacts_dir: Path | None, cache: VerificationCache | None = None) -> tuple[bool, list[str]]:
+                     artifacts_dir: Path | None, cache: VerificationCache | None = None, *,
+                     _contents: dict[str, bytes] | None = None) -> tuple[bool, list[str]]:
     try:
         expected = {item["role"]: item["digest"] for item in native}
         paths = {} if artifact_paths is None else artifact_paths
@@ -575,18 +729,18 @@ def verify_artifacts(native: list[dict], artifact_paths: dict[str, str] | None,
         if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd):
             return False, ["artifact_verifier_unavailable"]
         parts = {role: _artifact_parts(paths[role]) for role in expected}
-        root = Path(artifacts_dir).absolute()
-        if ".." in root.parts:
-            return False, ["artifact_path_invalid"]
+        root = _resolve_trusted_root(artifacts_dir)
         root_fd = None
         root_key = str(root)
 
-        def artifact_digest(path: tuple[str, ...]) -> tuple[str | None, str | None]:
+        def artifact_digest(path: tuple[str, ...], contents: bytearray | None = None) -> tuple[str | None, str | None]:
             nonlocal root_fd
             try:
                 if root_fd is None:
                     root_fd = _open_directory(root.parts)
-                return _verify_artifact(root_fd, path, cache)
+                if contents is None:
+                    return _verify_artifact(root_fd, path, cache)
+                return _verify_artifact(root_fd, path, cache, contents)
             except (OSError, ValueError) as exc:
                 if cache is None:
                     raise
@@ -596,8 +750,9 @@ def verify_artifacts(native: list[dict], artifact_paths: dict[str, str] | None,
             reasons = []
             for role, digest in expected.items():
                 path = parts[role]
-                if cache is None:
-                    actual, reason = artifact_digest(path)
+                contents = bytearray() if _contents is not None else None
+                if cache is None or contents is not None:
+                    actual, reason = artifact_digest(path, contents)
                 else:
                     actual, reason = cache._memoize(
                         (root_key, path), cache.artifact_digests, cache._pending_artifacts,
@@ -607,6 +762,8 @@ def verify_artifacts(native: list[dict], artifact_paths: dict[str, str] | None,
                     reasons.append(reason)
                 elif actual != digest:
                     reasons.append("artifact_digest_mismatch")
+                elif contents is not None:
+                    _contents[role] = bytes(contents)
             return not reasons, list(dict.fromkeys(reasons))
         finally:
             if root_fd is not None:
@@ -635,16 +792,29 @@ def verify_receipt(
     """Check ingress, not claim adequacy. runner_attested must come from a trusted caller."""
     envelope = validate_envelope(body, declared_id=declared_id)
     receipt_id = envelope.receipt_id
+    projection = _NATIVE_PROJECTIONS.get(body["profile"]) if envelope.valid_envelope else None
 
     def result(classification: str, auth_mode: str, *reasons: str, key_id: str | None = None) -> ReceiptVerification:
+        positive = classification == "admissible" and (
+            projection is None or projection[1](body)[1] == "supports")
         return ReceiptVerification(receipt_id, classification, envelope, auth_mode, key_id, reasons,
-                                   classification == "admissible")
+                                   positive)
 
     if not envelope.valid_envelope or receipt_id is None:
         return result("quarantined", "rejected", *envelope.error_codes)
-    intact, reasons = verify_artifacts(body["native"], artifact_paths, artifacts_dir, cache=cache)
+    profile = body["profile"]
+    if (projection is not None and artifact_paths in (None, {}) and signature is None
+            and (not runner_attested or profile == RISKWEIR_PROFILE)):
+        return result("advisory", "unsigned", "unsigned_advisory", "native_artifacts_unbound")
+    contents = {} if projection is not None else None
+    if contents is None:
+        intact, reasons = verify_artifacts(body["native"], artifact_paths, artifacts_dir, cache=cache)
+    else:
+        intact, reasons = verify_artifacts(body["native"], artifact_paths, artifacts_dir, cache=cache, _contents=contents)
     if not intact:
         return result("quarantined", "rejected", *reasons)
+    if projection is not None and (problem := projection[0](body, contents)):
+        return result("quarantined", "rejected", problem)
     if envelope.advisory_only:
         return result("advisory", "unsigned", "unknown_profile")
     if not isinstance(trust, TrustPolicy):
@@ -680,7 +850,7 @@ def verify_receipt(
         )
         return result("admissible", "sshsig", code, key_id=key) if ok else result(
             "quarantined", "rejected", code, key_id=key)
-    if runner_attested is True and profile in issuer.runner_attested_profiles:
+    if runner_attested is True and profile != RISKWEIR_PROFILE and profile in issuer.runner_attested_profiles:
         return result("admissible", "protected_runner")
     return result("advisory", "unsigned", "unsigned_advisory")
 

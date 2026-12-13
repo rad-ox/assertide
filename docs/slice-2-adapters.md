@@ -2,7 +2,7 @@
 
 `assertide/adapters/{__init__,git_ci,drift,countergreen}.py` acquisiscono evidenze native in sola lettura. `assertide/graph.py` valuta applicabilità, conflitti e riesame delle decisioni dipendenti senza riscrivere il ledger. `assertide/cli.py` collega il flusso tramite `ingest` e `handoff`; nessun verdetto o handoff conferisce autorità operativa.
 
-## Prova d’uscita e cut line (§4 della roadmap)
+## Prova d’uscita e cut line di Slice 2
 
 > **Prova d'uscita:** replay paritario dei vettori nativi, percorso positivo con solo Git/CI, input legacy/non autenticato in `advisory`, replay obsoleto respinto e conflitto pertinente propagato a un verdetto dipendente. Mostrare l'handoff con limiti e obblighi aperti, separato da gate e permessi aziendali.
 >

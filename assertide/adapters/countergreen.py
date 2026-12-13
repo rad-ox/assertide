@@ -105,15 +105,18 @@ def ingest_countergreen_replay(
         raise AdapterError("countergreen record has invalid revs.base")
 
     native_checks = []
+    assumptions, limitations = _replay_notes(receipt)
     if receipt.get("record_sha256") != record_digest.removeprefix("sha256:"):
         native_checks.append(("quarantined", "record_sha256_mismatch"))
     if revs.get("head") is None:
         native_checks.append(("advisory", "missing_replay_head_binding"))
+        limitations.append("missing_replay_head_binding")
     elif _git_revision(revs["head"]) != snapshot:
         native_checks.append(("quarantined", "replay_head_snapshot_mismatch"))
     native_pin = receipt.get("policy_sha256")
     if native_pin is None:
         native_checks.append(("advisory", "missing_native_policy_pin"))
+        limitations.append("missing_native_policy_pin")
     elif not isinstance(native_pin, str) or not re.fullmatch(r"[0-9a-f]{64}", native_pin):
         native_checks.append(("quarantined", "invalid_native_policy_pin"))
 
@@ -121,7 +124,6 @@ def ingest_countergreen_replay(
     if not all(isinstance(ref, str) and re.fullmatch(SHA256_PATTERN, ref) for ref in refs):
         raise AdapterError("Countergreen target_refs must be evidence receipt IDs")
     verifier_ok = None
-    assumptions, limitations = _replay_notes(receipt)
     if verifier_cmd is None:
         native_checks.append(("advisory", "native_verifier_not_run"))
         limitations.append("native_verifier_not_run")

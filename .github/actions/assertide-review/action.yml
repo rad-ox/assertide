@@ -45,6 +45,8 @@ runs:
         WRITE_SUMMARY: ${{ inputs.write-summary }}
       run: |
         python3 -I -B -X utf8 - <<'PY'
+        from contextlib import redirect_stdout
+        import io
         import json
         import os
         from pathlib import Path
@@ -54,6 +56,7 @@ runs:
         import uuid
 
         env = os.environ
+        MAX_SUMMARY_BYTES = 512 * 1024
 
         def review():
             if not env["CASE_DIR"]:
@@ -65,7 +68,8 @@ runs:
             for flag in ("ALLOW_RUNNER_ATTESTED", "WRITE_SUMMARY"):
                 if env[flag] not in ("true", "false"):
                     raise ValueError(f"{flag} must be true or false")
-            script = Path(env["GITHUB_ACTION_PATH"]).resolve().parents[2] / "scripts/assertide"
+            repo_root = Path(env["GITHUB_ACTION_PATH"]).resolve().parents[2]
+            script = repo_root / "scripts/assertide"
             command = [sys.executable, "-I", "-B", "-X", "utf8", str(script), "review",
                        "--case=" + env["CASE_DIR"]]
             if env["AS_OF"]:
@@ -73,12 +77,16 @@ runs:
             if env["ALLOW_RUNNER_ATTESTED"] == "true":
                 command.append("--allow-runner-attested")
 
-            def run(fmt):
-                return subprocess.run([*command, "--format", fmt], capture_output=True, encoding="utf-8")
-
-            result = run("json")
+            result = subprocess.run([*command, "--format", "json"], capture_output=True, encoding="utf-8")
             if result.returncode not in (0, 1, 2):
-                raise ValueError(result.stdout.strip() or result.stderr.strip() or "review failed")
+                detail = result.stdout.strip() or result.stderr.strip() or "review failed"
+                try:
+                    parsed_err = json.loads(result.stdout) if result.stdout.strip() else None
+                except ValueError:
+                    parsed_err = None
+                if isinstance(parsed_err, dict) and "certificate_check_failed" in str(parsed_err):
+                    raise ValueError(f"certificate_check_failed: {detail}")
+                raise ValueError(detail)
             verdict = json.loads(result.stdout)
             decision = ("allow", "defer", "deny")[result.returncode]
             verdict_id = verdict.get("verdict_id", "")
@@ -86,20 +94,35 @@ runs:
                     or not re.fullmatch(r"sha256:[0-9a-f]{64}", verdict_id)):
                 raise ValueError("invalid structured review result")
 
+            if str(repo_root) not in sys.path:
+                sys.path.insert(0, str(repo_root))
+            from assertide import cli as assertide_cli
+
             def render(fmt):
                 if fmt == "json":
                     return result.stdout
-                rendered = run(fmt)
+                if fmt == "brief":
+                    rendered = assertide_cli._brief_card(verdict) + "\n"
+                else:
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        assertide_cli._handoff_card(verdict, markdown=(fmt == "md"), color=False)
+                    rendered = buf.getvalue()
                 rendered_id = verdict_id.replace(":", "&#58;") if fmt == "md" else verdict_id
-                if rendered.returncode != result.returncode or rendered_id not in rendered.stdout:
-                    raise ValueError("review verdict changed or report rendering failed")
-                return rendered.stdout
+                if rendered_id not in rendered:
+                    raise ValueError("report rendering failed to include verdict_id")
+                return rendered
 
             report = render(env["FORMAT"])
             if env["WRITE_SUMMARY"] == "true":
                 markdown = report if env["FORMAT"] == "md" else render("md")
-                with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                    summary.write("\n### Assertide evidence review\n\n" + markdown)
+                payload = ("\n### Assertide evidence review\n\n" + markdown).encode("utf-8")
+                if len(payload) > MAX_SUMMARY_BYTES:
+                    notice = b"\n\n_(Truncated to stay within GitHub Step Summary size limits.)_\n"
+                    prefix = payload[:MAX_SUMMARY_BYTES - len(notice)].decode("utf-8", "ignore").encode("utf-8")
+                    payload = prefix + notice
+                with open(env["GITHUB_STEP_SUMMARY"], "ab") as summary:
+                    summary.write(payload)
             # Dossier content is data, not GitHub log commands.
             token = uuid.uuid4().hex
             print(f"::stop-commands::{token}\n{report.rstrip()}\n::{token}::")
@@ -110,8 +133,14 @@ runs:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             print(f"Assertide review failed: {str(error)!r}", file=sys.stderr)
             decision, verdict_id, code = "", "", 3
-        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            output.write(f"decision={decision}\nverdict-id={verdict_id}\n"
-                         f"exit-code={code}\naction-authority=none\n")
+        output_path = env.get("GITHUB_OUTPUT", "")
+        if output_path:
+            try:
+                with open(output_path, "a", encoding="utf-8") as output:
+                    output.write(f"decision={decision}\nverdict-id={verdict_id}\n"
+                                 f"exit-code={code}\naction-authority=none\n")
+            except OSError as error:
+                print(f"Assertide review failed writing GITHUB_OUTPUT: {str(error)!r}", file=sys.stderr)
+                code = 3
         sys.exit(code if code == 3 or env["MODE"] == "gate" else 0)
         PY

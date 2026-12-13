@@ -462,6 +462,24 @@ class SprintABReleaseUX(unittest.TestCase):
                 self.sign(case, receipt)
                 self.review(case, decision, reason)
 
+    def test_gh_actions_release_tag_proof_is_staged_and_still_requires_immutability(self):
+        case = self.work / "release-proof"
+        self.init_case(case, obligations=["ci_workflow"], policy={"require_immutable_release": True})
+        release_path = write_json(case / "artifacts/release.json", {
+            "repo": "acme/app", "tagName": "v2.1.0", "targetCommitish": "main", "isImmutable": False,
+        })
+        proof = {"repo": "acme/app", "ref": "refs/tags/v2.1.0", "observed_oid": PREV, "peeled_commit": HEAD}
+        proof_path = write_json(self.work / "tag-proof.json", proof)
+        receipt, = self.ingest(case, "gh-actions", workflow(case), "--stage",
+                               "--release-json", release_path, "--release-tag-proof", proof_path)
+        self.assertEqual(receipt["body"]["result"]["outcome"], "pass")
+        self.assertEqual(receipt["body"]["result"]["release_tag_proof"], proof)
+        self.assertEqual(receipt["body"]["limitations"], ["release_tag_not_immutable"])
+        self.assertEqual(receipt["artifact_paths"]["gh_release_tag_proof"], "tag-proof.json")
+        self.assertEqual(read_json(case / "artifacts/tag-proof.json"), proof)
+        self.sign(case, receipt)
+        self.review(case, "defer", "release_tag_not_immutable")
+
     def test_retrospective_release_p1_overclaim_simulation_5_of_5(self):
         def debug(case):
             binary = case / "artifacts/app.bin"

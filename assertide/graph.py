@@ -18,35 +18,46 @@ from pathlib import Path, PureWindowsPath
 from types import MappingProxyType
 from typing import Any, BinaryIO
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 from .envelope import (
-    CHALLENGE_PROFILE, KNOWN_PROFILES, SHIFT_COVERAGE_LIMITATION, SHIFT_PROFILE, TOMBSTONE_PROFILE, VERDICT_STATUSES,
-    quantifier_covers, quantifier_narrower_or_equal, validate_envelope, validate_subject, validate_utc,
+    CHALLENGE_PROFILE, GH_ATTESTATION_PROFILE, KNOWN_PROFILES, SHIFT_COVERAGE_LIMITATION, SHIFT_PROFILE,
+    TOMBSTONE_PROFILE, VERDICT_STATUSES, is_test_or_drift_obligation, quantifier_covers,
+    quantifier_narrower_or_equal, validate_envelope, validate_subject, validate_utc,
 )
 from .epistemic import (
-    _CI_RUN_PROFILES, _PROTECTED_BUILD_FIELDS, EventLabelling, IndependencePacking,
+    _CI_RUN_PROFILES, _EXACT_PROFILE_PREDICATES, _PROTECTED_BUILD_FIELDS, EventLabelling, IndependencePacking,
     _build_join_groups, _build_policy_rejection,
-    _ci_run_vote, _drift_domain_vote, _invalid_build_policy_field, _skipped_tests, compute_load_bearing_core,
+    _ci_run_vote, _drift_domain_vote, _invalid_build_policy_field, _profile_matches_predicate, _skipped_tests,
+    compute_load_bearing_core,
     grounded_event_labelling, pack_independent_supports, undominated_scope_alternatives,
 )
 from .jcs import MAX_SAFE_INT, JCSError, SHA256_PATTERN, evidence_id, jcs_bytes, load_strict_json, sha256_bytes
+from .keelpin import PROFILE as KEELPIN_PROFILE, vote as _keelpin_vote
+from .riskweir import PREDICATE as RISKWEIR_PREDICATE, PROFILE as RISKWEIR_PROFILE, vote as _riskweir_vote
 from .trust import (
     MAX_SIGNATURE_BYTES, ReceiptVerification, TrustPolicy, VerificationCache,
-    _open_directory, find_ssh_keygen, verify_receipt,
+    _open_directory, _resolve_trusted_root, find_ssh_keygen, verify_receipt,
 )
 
 MAX_CARRIERS = 10_000
-_PREDICATES = {"tests_passed", "fix_verified_for_scope", "task_completed"}
+_PREDICATES = {"tests_passed", "fix_verified_for_scope", "task_completed", *_EXACT_PROFILE_PREDICATES.values()}
 _LINEAGE = {"derived_from", "supports", "qualifies"}
 _BIDIRECTIONAL = {"contradicts", "revokes", "supersedes", "qualifies"}
 _CHANGE = "evidence.change@1"
 _VERDICT = "claim.verdict@1"
 _COUNTERGREEN = "countergreen.replay@1"
-_COUNTERGREEN_UNVERIFIED = {"native_verifier_not_run", "native_verifier_failed"}
+_COUNTERGREEN_UNVERIFIED = {"native_verifier_not_run", "native_verifier_failed",
+                            "missing_replay_head_binding", "missing_native_policy_pin"}
 _DRIFT_DOMAIN_LIMITATIONS = {
     CHALLENGE_PROFILE: "drift.challenge establishes only fixed artifact in challenge context, not global absence of regressions",
     TOMBSTONE_PROFILE: "drift.tombstone checks temporal rollout constraints only, without rollback enforcement or release authority",
 }
-_NEGATIVE = {"obligation_failed", "test_assertion_failed", "zero_tests_collected"}
+_NEGATIVE = {"obligation_failed", "test_assertion_failed", "zero_tests_collected", "keelpin_behavior_modified",
+             "riskweir_incomparable"}
 _RETIRED = {"revoked_support", "superseded_support", "revoked_key"}
 _STALE = _RETIRED | {"expired_evidence", "stale_snapshot"}
 _CHAIN_FIELDS = {"prev_sha256", "prev_byte_length"}
@@ -194,6 +205,8 @@ class Ledger:
         digest = hashlib.sha256()
         prefix = sha256_bytes(b"") if checkpoint and checkpoint[1] == 0 else None
         for number, line in enumerate(stream, 1):
+            if not line.endswith(b"\n"):
+                raise LedgerIntegrityError("ledger_truncated_line: expected a canonical JCS line ending in LF")
             try:
                 row = load_strict_json(line)
                 if jcs_bytes(row) + b"\n" != line:
@@ -238,7 +251,7 @@ class Ledger:
 
 
 def _append_ledger(path: Path, entries: Iterable[dict], *, chain: bool = True) -> None:
-    # Validate before opening a destination; callers serialize ledger writers.
+    # Validate before opening a destination.
     pending = []
     for row in entries:
         if not isinstance(row, dict):
@@ -251,31 +264,43 @@ def _append_ledger(path: Path, entries: Iterable[dict], *, chain: bool = True) -
         pending.append((row, line))
     if pending:
         with path.open("a+b") as stream:
-            length = stream.seek(0, os.SEEK_END)
-            if length:
-                stream.seek(-1, os.SEEK_END)
-                if stream.read(1) != b"\n":
-                    raise LedgerIntegrityError("cannot append after an incomplete ledger line")
-            digest = hashlib.sha256()
-            if chain or any("prev_sha256" in row for row, _ in pending):
-                stream.seek(0)
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            lines = []
-            for row, line in pending:
-                if "prev_sha256" in row or chain:
-                    previous = "sha256:" + digest.hexdigest()
-                    if not _byte_count(length):
-                        raise LedgerIntegrityError("ledger_chain_mismatch")
-                    if "prev_sha256" in row:
-                        if row["prev_sha256"] != previous or row["prev_byte_length"] != length:
+            if fcntl is not None:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                length = stream.seek(0, os.SEEK_END)
+                if length:
+                    stream.seek(-1, os.SEEK_END)
+                    if stream.read(1) != b"\n":
+                        raise LedgerIntegrityError("cannot append after an incomplete ledger line")
+                digest = hashlib.sha256()
+                if chain or any("prev_sha256" in row for row, _ in pending):
+                    stream.seek(0)
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                lines = []
+                for row, line in pending:
+                    if "prev_sha256" in row or chain:
+                        previous = "sha256:" + digest.hexdigest()
+                        if not _byte_count(length):
                             raise LedgerIntegrityError("ledger_chain_mismatch")
-                    else:
-                        line = jcs_bytes(dict(row, prev_sha256=previous, prev_byte_length=length)) + b"\n"
-                lines.append(line)
-                length += len(line)
-                digest.update(line)
-            stream.writelines(lines)
+                        if "prev_sha256" in row:
+                            if row["prev_sha256"] != previous or row["prev_byte_length"] != length:
+                                raise LedgerIntegrityError("ledger_chain_mismatch")
+                        else:
+                            line = jcs_bytes(dict(row, prev_sha256=previous, prev_byte_length=length)) + b"\n"
+                    lines.append(line)
+                    length += len(line)
+                    digest.update(line)
+                stream.writelines(lines)
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                # Close under the lock in case the buffered stream retries a failed write.
+                stream.close()
+                raise
+            finally:
+                if fcntl is not None and not stream.closed:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def verify_ledger(path: Path, *, checkpoint_sha256: str | None = None,
@@ -426,8 +451,8 @@ class ReverseIndex:
         if profile in KNOWN_PROFILES and profile in _CI_RUN_PROFILES | {"ci.fix_check@1", "ci.obligation@1", "drift.gate@1"}:
             obligation = result["requirement" if profile == "drift.gate@1" else "obligation"]
             triggers.add(f"selector:obligation:{prefix}:{obligation}")
-        elif profile in _DRIFT_DOMAIN_LIMITATIONS:
-            obligation, _ = _drift_domain_vote(body)
+        elif profile in _DRIFT_DOMAIN_LIMITATIONS or profile in _EXACT_PROFILE_PREDICATES:
+            obligation, _ = _vote(body)
             triggers.add(f"selector:obligation:{prefix}:{obligation}")
         return self.impact(triggers & self._edges.keys())
 
@@ -497,21 +522,7 @@ def _object(raw: bytes, required: set[str], optional: set[str], label: str) -> d
     return value
 
 
-def _inputs(claim_bytes: bytes, policy_bytes: bytes, as_of: str | None) -> tuple[dict, dict, str]:
-    claim = _object(claim_bytes, {"claim_id", "predicate", "subject", "as_of"},
-                    {"case_id", "requested_authority", "candidate_policy_override", "dependent_decisions",
-                     "synthetic", "narration"}, "claim")
-    if (not _text(claim["claim_id"]) or not _nullable_text(claim.get("case_id"))
-            or not isinstance(claim["predicate"], str) or claim["predicate"] not in _PREDICATES
-            or validate_subject(claim["subject"]) or validate_utc(claim["as_of"]) is None
-            or not _nullable_text(claim.get("requested_authority"))
-            or not _strings(claim.get("dependent_decisions", []))
-            or ("synthetic" in claim and type(claim["synthetic"]) is not bool)
-            or ("narration" in claim and not _text(claim["narration"]))):
-        raise ValueError("invalid claim identity, scope, timestamp or optional fields")
-    now = claim["as_of"] if as_of is None else as_of
-    if validate_utc(now) is None:
-        raise ValueError("as_of must be a UTC timestamp (YYYY-MM-DDThh:mm:ssZ)")
+def _validate_policy(policy_bytes: bytes) -> dict:
     policy = _object(policy_bytes, {"policy_id", "predicate", "required_obligations",
                                     "min_independent_origins", "allow_scope_inclusion", "required_status"},
                      {"synthetic", "applicability", "obligation_profiles",
@@ -529,6 +540,7 @@ def _inputs(claim_bytes: bytes, policy_bytes: bytes, as_of: str | None) -> tuple
     if (not isinstance(profiles, dict)
             or any(not _text(obligation) or not _strings(names) or not names
                    or not (KNOWN_PROFILES | _CI_RUN_PROFILES).issuperset(names)
+                   or (GH_ATTESTATION_PROFILE in names and is_test_or_drift_obligation(obligation))
                    for obligation, names in profiles.items())):
         raise ValueError("invalid protected consumer policy obligation_profiles")
     if bad_field := _invalid_build_policy_field(policy):
@@ -544,6 +556,25 @@ def _inputs(claim_bytes: bytes, policy_bytes: bytes, as_of: str | None) -> tuple
                 or not 0 < coverage <= 1
                 or type(applicability.get("require_current_shift_audit", False)) is not bool):
             raise ValueError("invalid protected consumer policy applicability")
+    return policy
+
+
+def _inputs(claim_bytes: bytes, policy_bytes: bytes, as_of: str | None) -> tuple[dict, dict, str]:
+    claim = _object(claim_bytes, {"claim_id", "predicate", "subject", "as_of"},
+                    {"case_id", "requested_authority", "candidate_policy_override", "dependent_decisions",
+                     "synthetic", "narration"}, "claim")
+    if (not _text(claim["claim_id"]) or not _nullable_text(claim.get("case_id"))
+            or not isinstance(claim["predicate"], str) or claim["predicate"] not in _PREDICATES
+            or validate_subject(claim["subject"]) or validate_utc(claim["as_of"]) is None
+            or not _nullable_text(claim.get("requested_authority"))
+            or not _strings(claim.get("dependent_decisions", []))
+            or ("synthetic" in claim and type(claim["synthetic"]) is not bool)
+            or ("narration" in claim and not _text(claim["narration"]))):
+        raise ValueError("invalid claim identity, scope, timestamp or optional fields")
+    now = claim["as_of"] if as_of is None else as_of
+    if validate_utc(now) is None:
+        raise ValueError("as_of must be a UTC timestamp (YYYY-MM-DDThh:mm:ssZ)")
+    policy = _validate_policy(policy_bytes)
     return claim, policy, now
 
 
@@ -552,9 +583,7 @@ def _signature_file(root: Path | None, name: str) -> bytes:
     if (root is None or not parts or ".." in parts or "\x00" in name
             or Path(name).is_absolute() or PureWindowsPath(name).anchor):
         raise ValueError("signature_path requires a relative file under --sigs-dir")
-    base = Path(root).absolute()
-    if ".." in base.parts:
-        raise ValueError("invalid signature directory")
+    base = _resolve_trusted_root(root)
     parent = _open_directory(base.parts + parts[:-1])
     try:
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
@@ -659,6 +688,10 @@ def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None) ->
                             "bound": "bound_not_verified", "missing": "missing_proof"}[result["proof"]]
     elif profile in _DRIFT_DOMAIN_LIMITATIONS:
         return _drift_domain_vote(body)
+    elif profile == KEELPIN_PROFILE:
+        return _keelpin_vote(body)
+    elif profile == RISKWEIR_PROFILE:
+        return _riskweir_vote(body)
     # Countergreen can contest a claim but never votes on an obligation.
     return None, None
 
@@ -964,21 +997,24 @@ class AdmittedDossier:
 def admit_dossier(receipt_entries: list[dict], trust: TrustPolicy, *, artifacts_dir: Path | None = None,
                   sigs_dir: Path | None = None, ssh_keygen_path: str | None = None,
                   allow_runner_attested: bool = False, ledger: Ledger | None = None,
-                  max_workers: int = 8) -> AdmittedDossier:
-    """Verify all carriers once, keeping ledger and fresh runner grants separate."""
+                  max_workers: int | None = None) -> AdmittedDossier:
+    """Verify carriers once, borrowing read-only nested data and separating runner grants."""
     if not isinstance(trust, TrustPolicy) or not isinstance(receipt_entries, list):
         raise ValueError("an external trust policy and a list of receipt carriers are required")
     ledger_entries = list(_ledger_receipts(ledger))
     count = len(ledger_entries) + len(receipt_entries)
     if count > MAX_CARRIERS:
         raise ValueError("too_many_carriers")
+    if max_workers is None:
+        max_workers = min(32, max(8, (os.cpu_count() or 4) * 2))
     trust = replace(trust, issuers=MappingProxyType(dict(trust.issuers)))
     ssh_keygen_path = find_ssh_keygen() if ssh_keygen_path is None else ssh_keygen_path
     all_entries = [(entry, False) for entry in ledger_entries] + [(entry, True) for entry in receipt_entries]
     with VerificationCache() as cache:
         def check(item: tuple[dict, bool]) -> _Receipt:
             entry, fresh = item
-            return _check_receipt(deepcopy(entry), trust, artifacts_dir=artifacts_dir, sigs_dir=sigs_dir,
+            return _check_receipt(dict(entry) if isinstance(entry, dict) else entry, trust,
+                                  artifacts_dir=artifacts_dir, sigs_dir=sigs_dir,
                                   ssh_keygen_path=ssh_keygen_path,
                                   allow_runner_attested=fresh and allow_runner_attested, cache=cache)
 
@@ -1021,7 +1057,8 @@ def admit_dossier(receipt_entries: list[dict], trust: TrustPolicy, *, artifacts_
 
 
 def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: bytes, trust: TrustPolicy,
-                  *, as_of: str | None = None, ledger: Ledger | None = None, include_horizon: bool = True) -> dict:
+                  *, as_of: str | None = None, ledger: Ledger | None = None, include_horizon: bool = True,
+                  include_core: bool = True) -> dict:
     """Judge already verified evidence without I/O. Re-admit when trust changes."""
     claim, policy, now = _inputs(claim_bytes, policy_bytes, as_of)
     if trust != dossier._trust:
@@ -1071,9 +1108,11 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
             elif rid in admissible:
                 shift_reasons.add("out_of_scope_shift_audit_ignored")
     relevant = {rid for rid, (obligation, _) in votes.items()
-                if obligation in required and bodies[rid]["subject"]["id"] == subject["id"]}
+                if obligation in required and bodies[rid]["subject"]["id"] == subject["id"]
+                and _profile_matches_predicate(bodies[rid]["profile"], predicate)}
     full_scope = {rid for rid in relevant
-                  if _scope_covers(bodies[rid]["subject"]["scope"], subject["scope"], inclusion)}
+                  if _scope_covers(bodies[rid]["subject"]["scope"], subject["scope"],
+                                   inclusion and bodies[rid]["profile"] not in _EXACT_PROFILE_PREDICATES)}
     ancestors = _ancestors(relevant, bodies, lineage_only=True)
     challengeable = ancestors | (scoped_shifts & admissible)
     challenges, revoked, replaced, undecided = _events(
@@ -1090,6 +1129,12 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         body = bodies[rid]
         scope = body["subject"]["scope"]
         obligation, vote = votes[rid]
+        if body["profile"] == RISKWEIR_PROFILE and scope != subject["scope"]:
+            if rid in admissible:
+                reasons.add("riskweir_scope_mismatch")
+            continue
+        if body["profile"] == KEELPIN_PROFILE and not _same_environment(scope, subject["scope"]):
+            continue
         if (rid in admissible and scope["domain"] == subject["scope"]["domain"]
                 and (rejection := _build_policy_rejection(body, policy, obligation, positive=vote == "supports"))):
             reasons.add(rejection)
@@ -1139,7 +1184,10 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
             elif vote in {"bound_not_verified", "missing_proof", "gate_not_green",
                           "waived_obligation_not_proof", "tests_skipped_or_not_run",
                           "challenge_not_established", "tombstone_not_compliant",
-                          "sarif_revision_mismatch", "stale_snapshot", "gh_actions_jobs_skipped"}:
+                          "sarif_revision_mismatch", "stale_snapshot", "gh_actions_jobs_skipped",
+                          "provenance_not_test_or_drift_proof",
+                          "keelpin_incomplete", "keelpin_not_verified", "baseline_not_demonstrated",
+                          "unattributable_consumer_change", "riskweir_continue", "riskweir_unanchored_crossing"}:
                 reasons.add(vote)
                 if covers:
                     diagnostics_qualified.add(rid)
@@ -1150,6 +1198,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                 else:
                     narrow_conflicts.add(rid)
                     reasons.add("narrow_counterexample_conflict")
+                    if body["profile"] == KEELPIN_PROFILE:
+                        reasons.add("scope_escalation")
 
     def obligations(group: Iterable[str]) -> set[str]:
         return {votes[rid][0] for rid in group}
@@ -1283,7 +1333,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         status = "unresolved"
         reasons.discard("requirements_met")
     core = (compute_load_bearing_core(accepted, obligation_map, roots, required, minimum,
-                                      per_obligation=per_obligation) if status == "established" else None)
+                                      per_obligation=per_obligation)
+            if include_core and status == "established" else None)
     if status == "established" and claim.get("requested_authority") is not None:
         status = "partial"
         reasons.update(("missing_mandate", "authority_out_of_scope"))
@@ -1320,6 +1371,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                     for key in ("waivers", "unverified_surface", "warnings"):
                         if res.get(key):
                             notes.add(f"drift.{key}: {', '.join(res[key])}")
+                if rid in admissible and body["profile"] == KEELPIN_PROFILE:
+                    notes.update(body["result"]["material_limits"])
         return sorted(notes)
 
     keys = sorted({key for rid in used for key in dossier.verified_key_ids[rid]})
@@ -1362,6 +1415,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         re_review_required=sorted(review), rescued=rescued, history_intact=True,
         history_verified=ledger is not None and ledger.history_verified,
     )
+    if predicate == RISKWEIR_PREDICATE:
+        out["owner_decision"] = None
     if include_horizon:
         out["stable_until"], out["next_state"] = compute_stability_horizon(
             dossier, claim_bytes, policy_bytes, trust, as_of=now, ledger=ledger, current_result=out)
@@ -1373,10 +1428,7 @@ def compute_stability_horizon(
     as_of: str | None = None, ledger: Ledger | None = None, current_result: dict | None = None,
 ) -> tuple[str | None, dict | None]:
     """Return the first receipt timestamp at which the adjudicated state changes."""
-    if as_of is None:
-        _, _, as_of = _inputs(claim_bytes, policy_bytes, None)
-    elif validate_utc(as_of) is None:
-        raise ValueError("as_of must be a UTC timestamp (YYYY-MM-DDThh:mm:ssZ)")
+    claim, _, as_of = _inputs(claim_bytes, policy_bytes, as_of)
     if trust != dossier._trust:
         raise ValueError("dossier was admitted under a different trust policy")
 
@@ -1386,13 +1438,36 @@ def compute_stability_horizon(
 
     if current_result is None:
         current_result = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=as_of,
-                                       ledger=ledger, include_horizon=False)
+                                       ledger=ledger, include_horizon=False, include_core=False)
     baseline = signature(current_result)
-    breakpoints = {t for body in dossier.bodies.values() for t in (body["observed_at"], body["valid_until"])
+    bodies = dossier.bodies
+    sid = claim["subject"]["id"]
+    influence = _ancestors((rid for rid, body in bodies.items() if body["subject"]["id"] == sid),
+                           bodies, lineage_only=True)
+    # Lineage can cross subjects. An event targeting a foreign ancestor (or a
+    # closed appeal cycle in its exact scope) can also change the claim state.
+    foreign_scopes = {jcs_bytes(bodies[rid]["subject"]) for rid in influence
+                      if bodies[rid]["subject"]["id"] != sid}
+    targeters: dict[str, set[str]] = defaultdict(set)
+    for rid, body in bodies.items():
+        if body["profile"] in {_CHANGE, _COUNTERGREEN}:
+            for dep in body["deps"]:
+                targeters[dep["ref"]].add(rid)
+            if body["profile"] == _CHANGE and foreign_scopes and jcs_bytes(body["subject"]) in foreign_scopes:
+                influence.add(rid)
+    pending = deque(influence)
+    pending.append(sha256_bytes(claim_bytes))
+    while pending:
+        for rid in targeters.get(pending.popleft(), ()):
+            if rid not in influence:
+                influence.add(rid)
+                pending.append(rid)
+    influence = _ancestors(influence, bodies)
+    breakpoints = {t for rid in influence for t in (bodies[rid]["observed_at"], bodies[rid]["valid_until"])
                    if t is not None and t > as_of}
     for at in sorted(breakpoints):
         future = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=at,
-                              ledger=ledger, include_horizon=False)
+                              ledger=ledger, include_horizon=False, include_core=False)
         if signature(future) != baseline:
             return at, dict(at=at, decision=future["decision"], status=future["status"],
                             validity=future["validity"], open_obligations=future["open_obligations"],
@@ -1404,11 +1479,11 @@ def _evaluate(claim_bytes: bytes, receipt_entries: list[dict], policy_bytes: byt
               *, artifacts_dir: Path | None = None, sigs_dir: Path | None = None,
               as_of: str | None = None, ssh_keygen_path: str | None = None,
               ledger: Ledger | None = None, allow_runner_attested: bool = False,
-              verify_certificate: bool = False) -> tuple[dict, list[dict]]:
+              verify_certificate: bool = False, max_workers: int | None = None) -> tuple[dict, list[dict]]:
     claim, policy, now = _inputs(claim_bytes, policy_bytes, as_of)
     dossier = admit_dossier(receipt_entries, trust, artifacts_dir=artifacts_dir, sigs_dir=sigs_dir,
                             ssh_keygen_path=ssh_keygen_path, allow_runner_attested=allow_runner_attested,
-                            ledger=ledger)
+                            ledger=ledger, max_workers=max_workers)
     result = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=now, ledger=ledger)
     if verify_certificate:
         from .epistemic import check_verdict_certificate
@@ -1426,12 +1501,12 @@ def evaluate_claim(claim_bytes: bytes, receipt_entries: list[dict], policy_bytes
                    trust: TrustPolicy, *, artifacts_dir: Path | None = None,
                    sigs_dir: Path | None = None, as_of: str | None = None,
                    ssh_keygen_path: str | None = None, ledger: Ledger | None = None,
-                   allow_runner_attested: bool = False) -> dict:
+                   allow_runner_attested: bool = False, max_workers: int | None = None) -> dict:
     """Evaluate locally. Opt into runner attestation only for protected observations."""
     result, _ = _evaluate(claim_bytes, receipt_entries, policy_bytes, trust,
                           artifacts_dir=artifacts_dir, sigs_dir=sigs_dir, as_of=as_of, ledger=ledger,
                           ssh_keygen_path=ssh_keygen_path,
-                          allow_runner_attested=allow_runner_attested)
+                          allow_runner_attested=allow_runner_attested, max_workers=max_workers)
     return result
 
 
@@ -1463,7 +1538,7 @@ def replay_from_ledger(ledger_path: Path, claim_bytes: bytes, policy_bytes: byte
                        sigs_dir: Path | None = None, ssh_keygen_path: str | None = None,
                        append_verdict: bool = False, allow_runner_attested: bool = False,
                        receipt_entries: list[dict] | None = None, checkpoint_sha256: str | None = None,
-                       checkpoint_bytes: int | None = None) -> dict:
+                       checkpoint_bytes: int | None = None, max_workers: int | None = None) -> dict:
     """Reverify history at a fixed instant. A ledger is not itself a runner attestation."""
     if receipt_entries is not None and (not isinstance(receipt_entries, list) or append_verdict):
         raise ValueError("additional receipt carriers require a list and a read-only replay")
@@ -1472,7 +1547,7 @@ def replay_from_ledger(ledger_path: Path, claim_bytes: bytes, policy_bytes: byte
     out, stored = _evaluate(claim_bytes, receipts, policy_bytes, trust, artifacts_dir=artifacts_dir,
                             sigs_dir=sigs_dir, as_of=as_of, ledger=ledger,
                             ssh_keygen_path=ssh_keygen_path,
-                            allow_runner_attested=allow_runner_attested)
+                            allow_runner_attested=allow_runner_attested, max_workers=max_workers)
     _add_replay_impact(out, stored, ledger, trust, claim_bytes)
     if append_verdict:
         _append_evaluation(ledger_path, ledger, out)
@@ -1534,31 +1609,83 @@ def build_handoff_report(claim_bytes: bytes, receipt_entries: list[dict] | None,
                          policy_bytes: bytes, trust: TrustPolicy, *,
                          ledger_path: Path | None = None, artifacts_dir: Path | None = None,
                          sigs_dir: Path | None = None, as_of: str | None = None,
-                         ssh_keygen_path: str | None = None, allow_runner_attested: bool = False) -> dict:
+                         ssh_keygen_path: str | None = None, allow_runner_attested: bool = False,
+                         max_workers: int | None = None) -> dict:
     """Summarize locally reverified evidence without appending to the ledger."""
     result, _, _ = _handoff_evaluation(
         claim_bytes, receipt_entries, policy_bytes, trust, ledger_path=ledger_path,
         artifacts_dir=artifacts_dir, sigs_dir=sigs_dir, as_of=as_of,
-        ssh_keygen_path=ssh_keygen_path, allow_runner_attested=allow_runner_attested)
+        ssh_keygen_path=ssh_keygen_path, allow_runner_attested=allow_runner_attested, max_workers=max_workers)
     return _handoff_report(result)
 
 
 def _handoff_evaluation(claim_bytes: bytes, receipt_entries: list[dict] | None, policy_bytes: bytes,
                         trust: TrustPolicy, *, ledger_path: Path | None = None,
-                        **options) -> tuple[dict, list[dict], Ledger | None]:
+                        max_workers: int | None = None, **options) -> tuple[dict, list[dict], Ledger | None]:
     if ledger_path is None and receipt_entries is None:
         raise ValueError("handoff requires receipt carriers or a ledger")
     ledger = Ledger.load(ledger_path) if ledger_path is not None else None
     result, carriers = _evaluate(claim_bytes, [] if receipt_entries is None else receipt_entries,
-                                 policy_bytes, trust, ledger=ledger, verify_certificate=True, **options)
+                                 policy_bytes, trust, ledger=ledger, verify_certificate=True,
+                                 max_workers=max_workers, **options)
     if ledger is not None:
         _add_replay_impact(result, carriers, ledger, trust, claim_bytes)
     return result, carriers, ledger
 
 
+def _defer_guidance(result: dict) -> dict | None:
+    if result.get("decision") != "defer":
+        return None
+    open_obligations = list(result.get("open_obligations") or ())
+    reasons = set(result.get("reasons") or ())
+    options: list[dict[str, str]] = []
+    if result.get("advisory") or (reasons & {"unsigned_advisory", "unverified_without_trust_policy"}):
+        options.append({
+            "id": "sign_openssh",
+            "label": "Sign advisory receipt(s) with an authorized OpenSSH key",
+            "impact": "Authenticates eligible local receipts under the pinned trust root without relaxing policy; action_authority stays none.",
+        })
+    if "build_provenance" in open_obligations:
+        options.append({
+            "id": "external_attestation",
+            "label": "Ingest a verified gh attestation verify result for build_provenance",
+            "impact": "Covers artifact build_provenance only (never suite_tests or DRIFT) once authenticated under the external trust config; action_authority stays none.",
+        })
+    other_open = [ob for ob in open_obligations if ob != "build_provenance"]
+    if other_open:
+        listed = ", ".join(other_open)
+        options.append({
+            "id": "supply_evidence",
+            "label": f"Supply authenticated in-scope evidence for: {listed}",
+            "impact": "Closes uncovered obligation(s) under the pinned policy without weakening scope; action_authority stays none.",
+        })
+    if "insufficient_independent_origins" in reasons and (result.get("supports") or not open_obligations):
+        options.append({
+            "id": "add_independent_origin",
+            "label": "Supply an authenticated receipt from an additional independent trusted origin",
+            "impact": "Meets min_independent_origins without lowering the quorum; action_authority stays none.",
+        })
+    if reasons & {"stale_snapshot", "expired_evidence", "stale_shift_audit", "sarif_revision_mismatch"}:
+        options.append({
+            "id": "refresh_evidence",
+            "label": "Collect and authenticate fresh evidence for the current snapshot and time",
+            "impact": "Replaces stale or expired receipts while preserving the original claim scope; action_authority stays none.",
+        })
+    options.append({
+        "id": "accept_advisory",
+        "label": "Keep this DEFER as advisory and record an explicit external owner decision",
+        "impact": "Leaves the formal claim unestablished (exit 1); Assertide authorizes no action (action_authority: none).",
+    })
+    return {
+        "uncovered_obligations": open_obligations,
+        "options": options,
+        "action_authority": "none",
+    }
+
+
 def _handoff_report(result: dict, *, append: bool = False) -> dict:
     verdict = result["verdict"]
-    return dict(
+    report = dict(
         mode="shadow_append" if append else "shadow_read_only",
         claim_id=result["claim_id"], predicate=verdict["result"]["predicate"], claim_subject=result["claim_subject"],
         decision=result["decision"], status=verdict["result"]["status"], validity=verdict["result"]["validity"],
@@ -1576,3 +1703,6 @@ def _handoff_report(result: dict, *, append: bool = False) -> dict:
         gate_separation=("Shadow report with ledger append" if append else "Read-only shadow report")
                         + "; separate from CI gate, branch protection, and operational release authority.",
     )
+    if (guidance := _defer_guidance(result)) is not None:
+        report["defer_guidance"] = guidance
+    return report

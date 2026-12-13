@@ -1,13 +1,13 @@
 ---
 name: assertide
 description: >-
-  Evaluates whether Git/CI, DRIFT, Countergreen, or shift-audit evidence justifies a scoped agent handoff. General-purpose and standalone (zero .drift/ or Countergreen required), with first-class native evidence/1 support for DRIFT (gate, challenge, tombstone) and Countergreen (replay). Use to verify whether a completion, passing-test, or fix claim is actually justified by current evidence, or what a CI/DRIFT/Countergreen dossier proves about a commit. Not for running Countergreen green-PR test-adequacy reviews; authoring, approving, or gating DRIFT contracts; Keelpin dependency locks; Riskweir statistical LLM promotion gates; Walden specs; or operational release authorization, which requires an external owner mandate.
+  Verifies scoped completion, test, fix, compatibility, or statistical claims against Git/CI, DRIFT, Countergreen, Keelpin, Riskweir receipts, or shift audits. Not for running Countergreen test-adequacy reviews, authoring or gating DRIFT contracts, Keelpin dependency locks, library upgrade behavior checks or removing compatibility fallback workarounds, running Riskweir promotion gates, Walden specs, or operational release authorization (external owner mandate required).
 ---
 
 # Assertide
 
 **DEBT** (obligations), **WARRANTY** (scoped claims), **APPEAL** (contests), **LINEAGE** (provenance), **HALF-LIFE** (TTL vs measured shift).
-Standalone Python 3.11+ stdlib checker; no DRIFT or Countergreen installation required. Always `action_authority: "none"`.
+Standalone Python 3.11+ stdlib; no producer runtime needed. Always `action_authority: "none"`.
 
 ## Authority & Inference Barriers
 
@@ -16,38 +16,39 @@ Standalone Python 3.11+ stdlib checker; no DRIFT or Countergreen installation re
 - `gap_witness != HEAD defect`; `challenge pass != zero regressions`; `tombstone compliant != rollback/release mandate`; `covered_share != correctness probability`.
 - `narrowed allow != original allow`; `allow != mandate`. Never edit native inputs, `.drift/`, or ledger history, or authorize operations.
 
-## Turn-Minimized Workflow (1 Turn for Dossier · 2 Turns for Native Ingest)
+## Workflow
 
-Pin owner policy/trust and UTC time. Match subject, snapshot and scope (exact unless policy allows inclusion). Count disjoint roots; exclude circular support.
-
-**Skip `doctor`, `--help`, and reference `cat` unless diagnosis requires them.** Use `assertide` (or `./scripts/assertide` from package root).
+Pin policy/trust and UTC time. Match subject, snapshot and scope; require disjoint, acyclic roots. Skip discovery commands unless diagnosing.
 
 | Route | Command | Semantics |
 |---|---|---|
-| Existing dossier | `assertide review --case "$DIR" --format brief` | `claim.json`, `policy.json`, `trust_policy.json`, `receipts.json`/`ledger.jsonl`, `artifacts/`, `sigs/`. Checks `allow` cert. Optional `--as-of`, `--format md`/`json`. |
-| **DRIFT** (`gate`, `challenge`, `tombstone`) | `review` on a `drift gate --evidence-out` dossier, or `ingest drift` on raw JSON | `bound != verified`, waivers non-supporting, `scope_restricted`, fixed-artifact challenge, external-authority tombstone. |
+| Dossier | `assertide review --case "$DIR" --format brief` | Checks the `allow` certificate under pinned policy and trust. |
+| **DRIFT** | `ingest drift` converts gate JSON; `ingest drift-evidence` imports bare JSONL as advisory. | Preserves IDs/origins; `bound != verified`, waivers non-supporting, `scope_restricted`, fixed-artifact challenge, external-authority tombstone. |
 | **Countergreen** (`replay@1`) | `review` on `evidence/1`, or `ingest countergreen --record "$REC" --receipt "$RCPT" --verifier-cmd ...` | Preserves `owner_decision: null`; stale HEAD is rejected; `gap_witness` contests completion/fix claims without refuting HEAD. |
-| Native evidence | Block below: `git-ci`, `sarif`, `gh-actions`, `drift`, `countergreen`, `shift` | Import, authenticate and review. |
-| Ledger impact / chain | `impact --ledger "$L" --receipt "$R" --json` · `verify-ledger --ledger "$L" --checkpoint "$CP" --json` | Finds affected verdicts without explicit `deps`; no receipt authentication. |
+| **Keelpin** (`compat@1`) | `ingest keelpin-evidence "$EXPORT" --report "$REPORT" --lock "$LOCK"` | Advisory import; pin `matrix_obligations` under `dependency_compatible_for_scope`. Authenticate for exact tested cases; no upgrade or removal mandate. |
+| **Riskweir** (`sequential@1`) | `ingest riskweir-evidence "$EXPORT"` | Pin `sequential_obligations`; authenticate the anchored crossing for exact `statistical` scope. `prosegui` leaves debt open; `incomparabile` is contrary. No promotion mandate. |
+| Ledger | `impact --ledger "$L" --receipt "$R"` · `verify-ledger --ledger "$L" --checkpoint "$CP"` | Finds affected verdicts; does not authenticate receipts. |
 
-`init` once with owner-authorized inputs. Stage native files in `$DIR/artifacts`; `"$@"` supplies adapter inputs. Sign only what the issuer can attest. Retain for handoff or clean up if disposable.
+`init` with owner inputs. `"$@"` supplies adapter inputs; `--stage` copies into `$DIR/artifacts`. Sign only what the issuer can attest.
 
 ```sh
-assertide init --out "$DIR" --subject "$SUBJECT" --snapshot "$SNAPSHOT" \
-  --domain "$DOMAIN" --environment "$ENVIRONMENT" --as-of "$UTC" \
+assertide init --out "$DIR" --subject "$SUBJECT" --git-head --now \
+  --domain "$DOMAIN" --environment "$ENVIRONMENT" \
   --issuer "$ISSUER" --origin "$ORIGIN" --pubkey "$PUBKEY" --principal "$PRINCIPAL"
 ```
 
+Use `--snapshot` and `--as-of` for reproducibility. After authorized policy edits, inspect `pin --case "$DIR"`, then repeat with `--confirm`.
+
 ```sh
 set -eu
-assertide ingest "$ADAPTER" "$@" --case "$DIR" --append-bundle "$DIR/receipts.json" --allow-advisory
+assertide ingest "$ADAPTER" "$@" --case "$DIR" --stage --append-bundle "$DIR/receipts.json" --allow-advisory
 assertide sign --case "$DIR" --key "$KEY"
 assertide review --case "$DIR" --format brief
 ```
 
-- `git-ci`: pin `--build-profile` and `--artifact-file` when required (`debug != release` on the same SHA); `skipped > 0` is `outcome: "partial"` (`DEFER` for passing-suite claims).
-- `sarif` (`ci.sarif@1`) verifies `revisionId == snapshot`; `gh-actions` (`ci.gh_actions@1`) leaves skipped/cancelled jobs as open debt and treats `isImmutable: false` as advisory.
-- `--allow-runner-attested`: fresh protected-runner bundles only, never ledger rows. Unauthenticated inputs are advisory, not positive support.
+- Multi-issuer: `sign --issuer "$ISSUER"`. Riskweir: attach producer `--sig` and every declared artifact; unsigned stays advisory. `git-ci`: bind required build artifacts; skips are `partial` and still require a passed test.
+- `sarif` (`ci.sarif@1`) checks `revisionId == snapshot`; `gh-actions` (`ci.gh_actions@1`) keeps skipped/cancelled jobs open; `gh-attestation` (`ci.gh_attestation@1`) ingests verified `gh attestation verify --format json` output for `build_provenance` only (never `suite_tests`/DRIFT or self-declared JSON).
+- External `--trust-config <file>` (outside the candidate repo) drives `init` and `review` with zero hardcoded presets; `DEFER` reports open obligations and lightweight options/impacts (`action_authority: "none"`).
 
 | Exit | Meaning / response |
 |---|---|
@@ -56,14 +57,14 @@ assertide review --case "$DIR" --format brief
 | `2` | `deny` / `refuted` / `quarantined`: stop; cite contrary/quarantined receipt IDs. |
 | `3` | Tool/config error (including `adapter_disabled`): stop; never weaken policy or invent trust. |
 
-**Predicates:** `tests_passed` (nonempty pinned suite passed) · `fix_verified_for_scope` (stated fix cases only) · `task_completed` (all pinned obligations + disjoint independence).
+**Predicates:** `tests_passed` · `fix_verified_for_scope` · `task_completed`; see protocol for exact obligations.
 
 ## Conditional Reference Loading
 
-- [Protocol `evidence/1`](references/protocol-evidence-v1.md): diagnose unfamiliar profile, shift, or change rules.
-- [Receipt schema](schemas/evidence-v1.schema.json): author or validate raw `evidence/1` JSON.
-- [CLI entrypoint](scripts/assertide): standalone executable equivalent to `python3 -B -m assertide`.
-- [Synthetic claim](examples/synthetic-ci-handoff/claim.json): worked dossier reference only, never real trust material.
+- [Protocol](references/protocol-evidence-v1.md): profile, shift, and change rules.
+- [Schema](schemas/evidence-v1.schema.json): validate raw `evidence/1` JSON.
+- [CLI](scripts/assertide): equivalent to `python3 -B -m assertide`.
+- [Synthetic claim](examples/synthetic-ci-handoff/claim.json): example, not real trust material.
 
 ## Output Contract
 

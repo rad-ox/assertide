@@ -16,29 +16,35 @@ from . import (
 )
 
 _COUNTS = ("tests", "failures", "errors", "skipped")
+_SKIP_STATES = {"notrun", "disabled", "suppressed", "skipped"}
 
 
-def _junit_counts(suite: ET.Element, case_ids: list[str]) -> Counter[str]:
+def _junit_counts(suite: ET.Element, case_ids: list[str], limitations: list[str]) -> Counter[str]:
     totals: Counter[str] = Counter()
+    failed_cases: set[tuple[str | None, str]] = set()
     for child in suite:
         tag = child.tag.rsplit("}", 1)[-1]
         if tag in {"testsuite", "testsuites"}:
-            totals.update(_junit_counts(child, case_ids))
+            totals.update(_junit_counts(child, case_ids, limitations))
         elif tag == "testcase":
             totals["tests"] += 1
-            if name := child.get("name"):
-                classname = child.get("classname")
-                case_ids.append(f"{classname}::{name}" if classname else name)
+            classname, name = child.get("classname"), child.get("name")
             failure = child.find("{*}failure") is not None
             error = child.find("{*}error") is not None
             if failure or error:
                 totals["failed"] += 1
                 totals["failures"] += failure
                 totals["errors"] += error
+                if name:
+                    case = (classname, name)
+                    totals["dup_failed_cases"] += case in failed_cases
+                    failed_cases.add(case)
             elif (child.find("{*}skipped") is not None
-                  or child.get("status", "").lower() in {"notrun", "disabled"}
-                  or child.get("result", "").lower() in {"suppressed", "skipped"}):
+                  or child.get("status", "").lower() in _SKIP_STATES
+                  or child.get("result", "").lower() in _SKIP_STATES):
                 totals["skipped"] += 1
+            elif name:
+                case_ids.append(f"{classname}::{name}" if classname else name)
     for key in _COUNTS:
         if (value := suite.get(key)) is None:
             continue
@@ -49,6 +55,12 @@ def _junit_counts(suite: ET.Element, case_ids: list[str]) -> Counter[str]:
             if not totals[key]:
                 raise AdapterError("summary-only JUnit XML without testcase elements cannot establish execution completeness")
             raise AdapterError("inconsistent JUnit tests attribute exceeds enumerated testcases")
+        if (key == "tests" and count < totals[key] and totals["failed"]
+                and count == totals[key] - totals["dup_failed_cases"]):
+            # Pytest may report call and teardown failures separately but count the test once.
+            if "junit_duplicate_failed_testcase" not in limitations:
+                limitations.append("junit_duplicate_failed_testcase")
+            continue
         if count != totals[key]:
             raise AdapterError(f"invalid or inconsistent JUnit {key} count")
     return totals
@@ -68,18 +80,20 @@ def _parse_junit(
     markup = raw.replace(b"\x00", b"").upper()
     if b"<!DOCTYPE" in markup or b"<!ENTITY" in markup:
         raise AdapterError("JUnit XML must not contain a DTD or entity declaration")
+    limitations: list[str] = []
     try:
         root = ET.fromstring(raw)
         if root.tag.rsplit("}", 1)[-1] not in {"testsuite", "testsuites"}:
             raise AdapterError("JUnit XML must contain a testsuite or testsuites root")
         case_ids: list[str] = []
-        counts = _junit_counts(root, case_ids)
+        counts = _junit_counts(root, case_ids, limitations)
     except AdapterError:
         raise
     except (ET.ParseError, LookupError, ValueError, RecursionError) as exc:
         raise AdapterError(f"invalid JUnit XML: {exc}") from exc
     collected, failed, skipped = counts["tests"], counts["failed"], counts["skipped"]
-    limitations = [f"skipped: {skipped}"] if skipped else []
+    if skipped:
+        limitations.append(f"skipped: {skipped}")
     unique_case_ids = _case_census(case_ids, limitations)
     if exit_code is None:
         exit_code = int(failed > 0)
@@ -139,7 +153,11 @@ def _parse_json(raw: bytes, obligation: str | None) -> tuple[str, dict, list[str
             case_ids = result["case_ids"]
             if not isinstance(case_ids, list) or not all(isinstance(case, str) and case for case in case_ids):
                 raise AdapterError("case_ids must be a list of non-empty strings")
-            normalized["case_ids"] = _case_census(case_ids, limitations)
+            unique_case_ids = _case_census(case_ids, limitations)
+            if len(unique_case_ids) > counts["passed"]:
+                limitations.append("case_ids_exceed_passed_tests")
+            else:
+                normalized["case_ids"] = unique_case_ids
         return "ci.test_run@1", normalized, limitations
     if "cases_verified" in result:
         return "ci.fix_check@1", {

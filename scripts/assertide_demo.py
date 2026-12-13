@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Compare three claims against the same signed synthetic CI run."""
 
-import base64
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -53,55 +51,31 @@ def write_junit(report):
 
 
 def prepare_case(work, ssh_keygen):
-    report = work / "artifacts" / "junit.xml"
-    report.parent.mkdir()
-    write_junit(report)
-    policy = work / "policy.json"
-    write_json(policy, {
-        "policy_id": "demo-policy",
-        "predicate": "tests_passed",
-        "required_obligations": ["suite_tests"],
-        "min_independent_origins": 1,
-        "allow_scope_inclusion": False,
-        "required_status": "established",
-    })
-    digest = "sha256:" + hashlib.sha256(policy.read_bytes()).hexdigest()
     key = work / "demo-ed25519"
     run([ssh_keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(key)], work)
-    public_key = " ".join(key.with_suffix(".pub").read_text(encoding="utf-8").split()[:2])
-    write_json(work / "trust_policy.json", {
-        "schema": "assertide.trust/1",
-        "trust_root_id": "demo-trust",
-        "allowed_algorithms": ["ssh-ed25519"],
-        "trusted_origins": [ORIGIN],
-        "pinned_policy_digest": digest,
-        "issuers": {ISSUER: {
-            "principals": [PRINCIPAL],
-            "public_keys": [{"key_id": "demo-key", "algorithm": "ssh-ed25519", "key": public_key}],
-            "allowed_profiles": ["ci.test_run@1"],
-            "allowed_origins": [ORIGIN],
-        }},
-    })
+    run([
+        *CLI, "init", "--out", str(work), "--subject", "checkout", "--snapshot", SNAPSHOT,
+        "--domain", SCOPE["domain"], "--environment", SCOPE["environment"],
+        "--quantifier", SCOPE["quantifier"], "--as-of", AS_OF,
+        "--issuer", ISSUER, "--origin", ORIGIN,
+        "--pubkey", str(key.with_suffix(".pub")), "--principal", PRINCIPAL,
+    ], work)
 
+    report = work / "junit.xml"
+    write_junit(report)
     bundle = json.loads(run([
-        *CLI, "ingest", "git-ci", str(report), "--json", "--exit-code", "0",
-        "--subject", "checkout", "--snapshot", SNAPSHOT, "--domain", SCOPE["domain"],
-        "--environment", SCOPE["environment"], "--quantifier", SCOPE["quantifier"],
-        "--issuer", ISSUER, "--origin", ORIGIN, "--principal", PRINCIPAL,
-        "--policy-digest", digest, "--observed-at", OBSERVED, "--valid-until", UNTIL,
-    ], work, expected=1))
+        *CLI, "ingest", "git-ci", str(report), "--case", str(work), "--stage",
+        "--exit-code", "0", "--observed-at", OBSERVED, "--valid-until", UNTIL,
+        "--append-bundle", str(work / "receipts.json"), "--allow-advisory", "--json",
+    ], work))
     receipt, = bundle["receipts"]
-    receipt_id = receipt["id"]
     result = receipt["body"]["result"]
-    if (result["collected"], result["passed"], result["outcome"]) != (12, 12, "pass"):
+    if (bundle["classification"] != "advisory"
+            or (result["collected"], result["passed"], result["outcome"]) != (12, 12, "pass")):
         raise ValueError(f"unexpected CI receipt: {result}")
-    payload = work / "evidence"
-    payload.write_bytes(bundle["signing_payloads"][receipt_id].encode("ascii"))
-    run([ssh_keygen, "-q", "-Y", "sign", "-f", str(key), "-n", "evidence/1", str(payload)], work)
+    run([*CLI, "sign", "--case", str(work), "--key", str(key)], work)
     key.unlink()
-    receipt["signature_b64"] = base64.b64encode(payload.with_suffix(".sig").read_bytes()).decode("ascii")
-    write_json(work / "receipts.json", [receipt])
-    return receipt_id
+    return receipt["id"]
 
 
 def review(work, receipt_id, *, label, scope, authority=None, reasons=()):
@@ -116,8 +90,8 @@ def review(work, receipt_id, *, label, scope, authority=None, reasons=()):
     write_json(work / "claim.json", claim)
     command = [*CLI, "review", "--case", str(work), "--format"]
     decision, status = ("defer", 1) if reasons else ("allow", 0)
-    brief = run([*command, "brief"], work, status)
     verdict = json.loads(run([*command, "json"], work, status))
+    brief = run([*command, "brief"], work, status)
     if not (
         brief.startswith(f"ASSERTIDE · {decision.upper()}")
         and "auth: none" in brief
@@ -143,7 +117,7 @@ def main():
         print("Demo failed: OpenSSH ssh-keygen is required.", file=sys.stderr)
         return 1
     try:
-        with tempfile.TemporaryDirectory(prefix="assertide-demo-", dir=ROOT) as temporary:
+        with tempfile.TemporaryDirectory(prefix="assertide-demo-") as temporary:
             work = Path(temporary)
             receipt_id = prepare_case(work, ssh_keygen)
             summaries = [

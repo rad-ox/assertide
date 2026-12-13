@@ -7,7 +7,7 @@
   "required": ["schema", "profile", "issuer", "subject", "context", "observed_at", "valid_until", "origins", "deps", "native", "result", "assumptions", "limitations"],
   "properties": {
     "schema": { "const": "evidence/1" },
-    "profile": { "enum": ["ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1"] },
+    "profile": { "enum": ["ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1", "keelpin.compat@1", "riskweir.sequential@1"] },
     "issuer": { "$ref": "#/$defs/text" },
     "subject": { "$ref": "#/$defs/subject" },
     "context": { "$ref": "#/$defs/context" },
@@ -60,6 +60,37 @@
           "result": { "$ref": "#/$defs/ghActions" },
           "context": { "properties": { "execution": { "type": "string" } } },
           "native": { "contains": { "properties": { "role": { "const": "gh_run" } } } }
+        },
+        "if": { "properties": { "result": { "required": ["release_tag_proof"] } } },
+        "then": {
+          "properties": {
+            "native": {
+              "allOf": [
+                { "contains": { "properties": { "role": { "const": "gh_release" } } } },
+                { "contains": { "properties": { "role": { "const": "gh_release_tag_proof" } } } }
+              ]
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "native": { "not": { "contains": { "properties": { "role": { "const": "gh_release_tag_proof" } } } } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "ci.gh_attestation@1" } } },
+      "then": {
+        "properties": {
+          "result": { "$ref": "#/$defs/ghAttestation" },
+          "context": { "properties": { "execution": { "type": "string" } } },
+          "native": {
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "gh_attestation" } } } },
+              { "contains": { "properties": { "role": { "pattern": "^artifact:" } } } }
+            ]
+          }
         }
       }
     },
@@ -89,6 +120,77 @@
           "context": { "properties": { "execution": { "type": "string" } } },
           "native": { "contains": { "properties": { "role": { "const": "verdict" } } } }
         }
+      }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "keelpin.compat@1" } } },
+      "then": {
+        "properties": {
+          "subject": { "properties": { "scope": { "properties": {
+            "domain": { "const": "dependency_compatibility" },
+            "quantifier": { "const": "tested_cases" }
+          } } } },
+          "context": { "properties": { "execution": { "$ref": "#/$defs/sha256" } } },
+          "result": { "$ref": "#/$defs/keelpinCompat" },
+          "native": {
+            "$ref": "#/$defs/jsonNative",
+            "minItems": 2,
+            "maxItems": 2,
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "lock" } } } },
+              { "contains": { "properties": { "role": { "const": "report" } } } }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "riskweir.sequential@1" } } },
+      "then": {
+        "properties": {
+          "subject": { "properties": {
+            "snapshot": { "$ref": "#/$defs/sha256" },
+            "scope": { "properties": { "quantifier": { "const": "statistical" } } }
+          } },
+          "deps": { "maxItems": 0 },
+          "result": { "$ref": "#/$defs/riskweirSequential" },
+          "context": { "$ref": "#/$defs/plainExecutionContext" },
+          "native": {
+            "minItems": 2,
+            "maxItems": 4,
+            "items": { "oneOf": [
+              { "properties": { "role": { "enum": ["checkpoint", "policy", "verdict"] },
+                                "media_type": { "const": "application/json" } } },
+              { "properties": { "role": { "const": "ledger" },
+                                "media_type": { "const": "application/x-ndjson" } } }
+            ] },
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "policy" } } }, "maxContains": 1 },
+              { "contains": { "properties": { "role": { "const": "verdict" } } }, "maxContains": 1 },
+              { "contains": { "properties": { "role": { "const": "ledger" } } }, "minContains": 0, "maxContains": 1 },
+              { "contains": { "properties": { "role": { "const": "checkpoint" } } }, "minContains": 0, "maxContains": 1 }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "result": { "properties": { "native_replayed": { "const": true } } } } },
+            "then": { "properties": {
+              "context": { "properties": { "execution": { "$ref": "#/$defs/sha256" } } },
+              "native": { "contains": { "properties": { "role": { "const": "ledger" } } } }
+            } },
+            "else": { "properties": {
+              "context": { "properties": { "execution": { "type": "null" } } },
+              "native": { "not": { "contains": { "properties": { "role": { "const": "ledger" } } } } }
+            } }
+          },
+          {
+            "if": { "properties": { "result": { "properties": { "checkpoint_verified": { "const": true } } } } },
+            "then": { "properties": {
+              "native": { "contains": { "properties": { "role": { "const": "checkpoint" } } } }
+            } }
+          }
+        ]
       }
     },
     {
@@ -165,6 +267,109 @@
   ],
   "$defs": {
     "text": { "type": "string", "minLength": 1 },
+    "riskweirSequential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "positive_support", "family_id", "rule", "admissible_trials", "first_crossing_step",
+                   "native_replayed", "checkpoint_verified", "ledger_head_anchored", "owner_decision", "action_authority"],
+      "properties": {
+        "verdict": { "enum": ["soglia_superata", "prosegui", "incomparabile"] },
+        "positive_support": { "type": "boolean" },
+        "family_id": { "$ref": "#/$defs/text" },
+        "rule": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rule_id", "null_threshold", "alternative_q", "alpha", "threshold_e", "log_threshold"],
+          "properties": {
+            "rule_id": { "const": "bernoulli_lr_v1" },
+            "null_threshold": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+            "alternative_q": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+            "alpha": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+            "threshold_e": { "type": "number", "exclusiveMinimum": 1 },
+            "log_threshold": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "admissible_trials": { "$ref": "#/$defs/count" },
+        "first_crossing_step": { "anyOf": [
+          { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, { "type": "null" }
+        ] },
+        "native_replayed": { "type": "boolean" },
+        "checkpoint_verified": { "type": "boolean" },
+        "ledger_head_anchored": { "type": "boolean" },
+        "owner_decision": { "type": "null" },
+        "action_authority": { "const": "none" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "verdict": { "const": "soglia_superata" } } },
+          "then": { "properties": { "first_crossing_step": { "type": "integer" } } },
+          "else": { "properties": { "first_crossing_step": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "verdict": { "const": "soglia_superata" }, "ledger_head_anchored": { "const": true } } },
+          "then": { "properties": { "positive_support": { "const": true } } },
+          "else": { "properties": { "positive_support": { "const": false } } }
+        },
+        {
+          "if": { "properties": { "ledger_head_anchored": { "const": true } } },
+          "then": { "properties": { "checkpoint_verified": { "const": true } } }
+        },
+        {
+          "if": { "properties": { "checkpoint_verified": { "const": true } } },
+          "then": { "properties": { "native_replayed": { "const": true } } }
+        }
+      ]
+    },
+    "keelpinCell": {
+      "type": "object",
+      "required": ["environment", "property_id", "reason", "status"],
+      "properties": {
+        "environment": { "$ref": "#/$defs/text" },
+        "property_id": { "$ref": "#/$defs/text" },
+        "reason": { "$ref": "#/$defs/text" },
+        "status": { "enum": ["preservato", "modificato", "non verificato"] }
+      }
+    },
+    "keelpinCompat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "dependency", "ecosystem", "package_manager", "overall_status", "completion_state",
+                   "counts", "verified_cells", "unverified_cells", "removable_on_tested_matrix", "owner_decision",
+                   "action_authority", "material_limits"],
+      "properties": {
+        "mode": { "enum": ["compare", "delete-check"] },
+        "dependency": { "$ref": "#/$defs/text" },
+        "ecosystem": { "$ref": "#/$defs/text" },
+        "package_manager": { "$ref": "#/$defs/text" },
+        "overall_status": { "enum": ["preservato", "modificato", "non verificato"] },
+        "completion_state": { "enum": ["completed", "partial", "failed", "safely_aborted"] },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["preservato", "modificato", "non verificato"],
+          "properties": {
+            "preservato": { "$ref": "#/$defs/count" },
+            "modificato": { "$ref": "#/$defs/count" },
+            "non verificato": { "$ref": "#/$defs/count" }
+          }
+        },
+        "verified_cells": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/keelpinCell", "properties": { "status": { "enum": ["preservato", "modificato"] } } }
+        },
+        "unverified_cells": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/keelpinCell", "properties": { "status": { "const": "non verificato" } } }
+        },
+        "removable_on_tested_matrix": { "type": ["boolean", "null"] },
+        "owner_decision": { "type": "null" },
+        "action_authority": { "const": "none" },
+        "material_limits": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      },
+      "if": { "properties": { "mode": { "const": "compare" } } },
+      "then": { "properties": { "removable_on_tested_matrix": { "type": "null" } } },
+      "else": { "properties": { "removable_on_tested_matrix": { "type": "boolean" } } }
+    },
     "textList": { "type": "array", "items": { "$ref": "#/$defs/text" } },
     "idSet": {
       "description": "Sorted distinct nonempty IDs.",
@@ -327,7 +532,47 @@
         "skipped_jobs": { "$ref": "#/$defs/idSet" },
         "failed_jobs": { "$ref": "#/$defs/idSet" },
         "release_immutable": { "type": ["null", "boolean"] },
+        "release_tag_proof": { "$ref": "#/$defs/ghReleaseTagProof" },
         "outcome": { "enum": ["pass", "fail", "partial", "stale_revision"] },
+        "build_profile": { "$ref": "#/$defs/text" },
+        "build_digest": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "ghReleaseTagProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "ref", "observed_oid", "peeled_commit"],
+      "properties": {
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+(?![\\s\\S])" },
+        "ref": {
+          "type": "string",
+          "pattern": "^refs/tags/(?!.*(?:\\.\\.|@\\{))(?!.*\\.$)(?:(?!\\.)(?![^/]*\\.lock(?:/|$))[^/\\u0000-\\u0020\\u007f~^:?*\\[\\\\]+/)*(?!\\.)(?![^/]*\\.lock$)[^/\\u0000-\\u0020\\u007f~^:?*\\[\\\\]+(?![\\s\\S])"
+        },
+        "observed_oid": { "type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-fA-F]{40}$" },
+        "peeled_commit": { "type": "string", "minLength": 40, "maxLength": 40, "pattern": "^[0-9a-fA-F]{40}$" }
+      }
+    },
+    "ghAttestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "obligation", "artifact_name", "artifact_digest", "source_repo", "source_commit",
+        "signer_workflow", "signer_digest", "predicate_type", "oidc_issuer",
+        "verified_timestamps", "verification_source", "outcome"
+      ],
+      "properties": {
+        "obligation": { "$ref": "#/$defs/text" },
+        "artifact_name": { "$ref": "#/$defs/text" },
+        "artifact_digest": { "$ref": "#/$defs/sha256" },
+        "source_repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" },
+        "source_commit": { "$ref": "#/$defs/snapshot", "pattern": "^git:" },
+        "signer_workflow": { "type": "string", "pattern": "^https://[A-Za-z0-9.-]+/[^/\\s]+/[^/\\s]+/.+@\\S+$" },
+        "signer_digest": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+        "predicate_type": { "$ref": "#/$defs/text" },
+        "oidc_issuer": { "$ref": "#/$defs/text" },
+        "verified_timestamps": { "$ref": "#/$defs/count" },
+        "verification_source": { "enum": ["gh_cli_verified", "trusted_step_output"] },
+        "outcome": { "enum": ["pass", "fail", "stale_revision"] },
         "build_profile": { "$ref": "#/$defs/text" },
         "build_digest": { "$ref": "#/$defs/sha256" }
       }

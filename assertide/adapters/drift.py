@@ -5,10 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 
 from .. import trust as trust_module
-from ..jcs import SHA256_PATTERN, jcs_bytes, sha256_bytes
+from ..envelope import validate_envelope
+from ..jcs import JCSError, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes
 from ..trust import TrustPolicy
 from . import (
     AdapterError, _evidence_body, _json_object, _note, _read_regular_bytes, _worst_classification,
@@ -95,7 +97,9 @@ def ingest_drift_gate(
     if not matched_items:
         raise AdapterError("no matching DRIFT contracts or cases")
     if signature_path is not None and sum(len(cases) for _, cases in matched_items) > 1:
-        raise AdapterError("single --sig cannot sign multiple DRIFT cases; use --sigs-dir or narrow with --contract/--case")
+        raise AdapterError(
+            "single --sig cannot sign multiple DRIFT cases; use --sigs-dir or narrow with --contract/--case-name"
+        )
 
     carriers, reasons = [], []
     classification = "admissible"
@@ -162,4 +166,39 @@ def ingest_drift_gate(
         "adapter": "drift", "mode": "shadow_read_only", "classification": classification,
         "receipts": carriers, "reasons": list(dict.fromkeys(reasons)), "native_digests": {"verdict": raw_digest},
         "preserved": preserved, "action_authority": "none", "signing_payloads": signing_payloads_for(carriers),
+    }
+
+
+def ingest_drift_evidence_jsonl(jsonl_path: Path, *, disabled: Iterable[str] | None = None) -> dict:
+    """Import bare evidence envelopes without adding origins or attestation."""
+    require_adapter_enabled("drift", disabled)
+    carriers, reasons = [], []
+    classification = "advisory"
+    with BytesIO(_read_regular_bytes(jsonl_path)) as lines:
+        for number, line in enumerate(lines, 1):
+            if not line.strip(b" \t\r\n"):
+                continue
+            try:
+                body = load_strict_json(line)
+                checked = validate_envelope(body)
+                if not checked.valid_envelope:
+                    raise AdapterError("; ".join(checked.errors))
+            except (JCSError, AdapterError) as exc:
+                carriers.clear()
+                reasons = [f"line {number}: {exc}"]
+                classification = "quarantined"
+                break
+            carriers.append({
+                "id": checked.receipt_id, "body": body, "artifact_paths": {}, "principal": None,
+                "signature_b64": None, "runner_attested": False,
+            })
+            reasons.append("unsigned_advisory")
+            if not body["origins"]:
+                reasons.append("empty_origins")
+            if body["native"]:
+                reasons.append("native_artifacts_unbound")
+    return {
+        "adapter": "drift_evidence", "mode": "shadow_read_only", "classification": classification,
+        "receipts": carriers, "reasons": list(dict.fromkeys(reasons)),
+        "signing_payloads": signing_payloads_for(carriers), "action_authority": "none",
     }

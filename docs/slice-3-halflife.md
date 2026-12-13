@@ -23,4 +23,4 @@ Totale: **76/76** test locali verdi (`0` fallimenti, `0` errori, `0` skip). Ness
 
 ## Condizioni esterne prima di un pilota o rilascio
 
-Queste prove locali non chiudono i gate esterni previsti prima di un pilota o rilascio: chiusura M4 DRIFT e decisione positiva S4→S5 Countergreen prima del pilota; sperimentazione prospettica in shadow mode su almeno due repository esterni; revisione esterna del gold; verifica T1–T5 e clearance di marchio e namespace prima del lancio pubblico. Nessun benchmark, pilota o atto operativo è stato eseguito.
+Queste prove locali non chiudono i gate esterni previsti prima di un pilota o rilascio: chiusura M4 DRIFT e decisione positiva S4→S5 Countergreen prima del pilota; sperimentazione prospettica in shadow mode su almeno due repository esterni; revisione esterna del gold; verifica T1–T5 e clearance di marchio e namespace prima del lancio pubblico. T1–T5 richiedono funzionamento senza `.drift/`, persona e momento d’uso distinti, routing positivo/negativo e composto, utilità della distribuzione autonoma e manutenzione sostenibile a sorgente unico. Nessun benchmark, pilota o atto operativo è stato eseguito.

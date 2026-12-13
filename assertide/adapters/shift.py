@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable
 from pathlib import Path
 
 from ..envelope import SHIFT_COVERAGE_LIMITATION, SHIFT_PROFILE
-from ..jcs import SHA256_PATTERN, jcs_bytes, sha256_bytes
+from ..jcs import MAX_SAFE_INT, SHA256_PATTERN, jcs_bytes, sha256_bytes
 from ..trust import TrustPolicy
 from . import (
     AdapterError, _evidence_body, _json_object, _read_regular_bytes, build_carrier,
@@ -29,6 +30,18 @@ def ingest_shift_audit(
     audit = _json_object(raw, "shift audit")
     result = {key: audit.get(key) for key in ("population", "epoch", "metric", "observed_shift", "covered_share")}
     result["status"] = audit.get("status", "measured")
+    for field in ("population", "epoch", "metric"):
+        if not isinstance(result[field], str) or not result[field]:
+            raise AdapterError(f"shift audit {field} must be a non-empty string")
+    if result["status"] not in ("measured", "inconclusive"):
+        raise AdapterError("shift audit status must be measured or inconclusive")
+    shift = result["observed_shift"]
+    if not (type(shift) is int and 0 <= shift <= MAX_SAFE_INT
+            or type(shift) is float and math.isfinite(shift) and shift >= 0):
+        raise AdapterError("shift audit observed_shift must be a finite nonnegative number (integers must be safe)")
+    share = result["covered_share"]
+    if share is not None and not (type(share) in (int, float) and 0 <= share <= 1):
+        raise AdapterError("shift audit covered_share must be null or a finite fraction 0..1, not a percentage")
     monitor = audit.get("monitor")
     if "monitor" in audit and not isinstance(monitor, str):
         raise AdapterError("shift audit monitor must be a string")

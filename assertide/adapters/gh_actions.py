@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from ..envelope import GH_ACTIONS_PROFILE
+from ..envelope import GH_ACTIONS_PROFILE, valid_release_tag_proof
 from ..jcs import jcs_bytes, sha256_bytes
 from ..trust import TrustPolicy
 from . import (
@@ -69,23 +69,40 @@ def _summarize(run: dict) -> dict:
     }
 
 
-def _release_state(release: dict, snapshot: str, limitations: list[str]) -> tuple[bool, bool]:
-    immutable = release.get("isImmutable", False)
-    if not isinstance(immutable, bool):
-        raise AdapterError("GitHub release isImmutable must be a boolean")
-    if not immutable:
+def _release_state(
+    release: dict, snapshot: str, limitations: list[str], tag_proof: dict | None,
+) -> tuple[bool | None, bool]:
+    immutable = release.get("isImmutable", release.get("immutable"))
+    if "isImmutable" not in release and "immutable" not in release:
+        limitations.append("release_immutability_unknown")
+    elif not isinstance(immutable, bool):
+        raise AdapterError("GitHub release isImmutable/immutable must be a boolean")
+    elif not immutable:
         limitations.append("release_tag_not_immutable")
-    if release.get("isDraft") is True:
+    if release.get("isDraft", release.get("draft")) is True:
         limitations.append("release_is_draft")
-    target = release.get("targetCommitish")
-    mismatch = isinstance(target, str) and _RAW_SHA.fullmatch(target) is not None and _git_snapshot(target) != snapshot
+    target = release.get("targetCommitish", release.get("target_commitish"))
+    targets = [_git_snapshot(target)] if isinstance(target, str) and _RAW_SHA.fullmatch(target) else []
+    if tag_proof is not None:
+        repo = release.get("repo")
+        if not isinstance(repo, str) or not repo.isascii() or repo.lower() != tag_proof["repo"].lower():
+            raise AdapterError("GitHub release tag proof repo does not match release repo")
+        tags = [release[key] for key in ("tagName", "tag_name") if key in release]
+        if not tags or any(not isinstance(tag, str) or f"refs/tags/{tag}" != tag_proof["ref"] for tag in tags):
+            raise AdapterError("GitHub release tag proof ref does not match release tagName/tag_name")
+        targets.append(_git_snapshot(tag_proof["peeled_commit"]))
+    if not targets:
+        limitations.append("release_target_unpinned")
+        return None, False
+    mismatch = any(target != snapshot for target in targets)
     if mismatch:
         limitations.append("release_target_commit_mismatch")
     return immutable, mismatch
 
 
 def ingest_gh_actions(
-    run_path: Path, *, release_path: Path | None = None, subject_id: str, snapshot: str, domain: str,
+    run_path: Path, *, release_path: Path | None = None, release_tag_proof_path: Path | None = None,
+    subject_id: str, snapshot: str, domain: str,
     environment: str, quantifier: str, issuer: str, origins: list[str], policy_digest: str, observed_at: str,
     obligation: str = "ci_workflow", valid_until: str | None = None, execution_digest: str | None = None,
     build_profile: str | None = None, build_digest: str | None = None, artifact_files: Mapping[str, Path] | None = None,
@@ -94,21 +111,49 @@ def ingest_gh_actions(
 ) -> dict:
     require_adapter_enabled("gh_actions", disabled)
     raw = _read_regular_bytes(run_path)
-    result = _summarize(_json_object(raw, "GitHub Actions report"))
+    run = _json_object(raw, "GitHub Actions report")
+    result = _summarize(run)
     limitations = []
+    status = run.get("status", "completed")
+    if not isinstance(status, str) or not status:
+        raise AdapterError("GitHub Actions run status must be a non-empty string")
+    conclusion = run.get("conclusion") if "conclusion" in run else ("success" if status == "completed" else None)
+    if conclusion is not None and not isinstance(conclusion, str):
+        raise AdapterError("GitHub Actions run conclusion must be a string or null")
+    if status != "completed":
+        limitations.append("gh_actions_run_incomplete")
+    if conclusion in _FAILED:
+        limitations.append("gh_actions_run_failed")
+    elif conclusion is None or conclusion == "":
+        if status == "completed":
+            limitations.append("gh_actions_run_conclusion: null")
+    elif conclusion != "success":
+        limitations.append(f"gh_actions_run_conclusion: {conclusion}")
+
     release_immutable, head_mismatch = None, False
     extra_inputs = list((artifact_files or {}).values())
+    tag_proof = None
+    if release_tag_proof_path is not None:
+        if release_path is None:
+            raise AdapterError("GitHub release tag proof requires a release report")
+        proof_raw = _read_regular_bytes(release_tag_proof_path)
+        tag_proof = _json_object(proof_raw, "GitHub release tag proof")
+        if not valid_release_tag_proof(tag_proof):
+            raise AdapterError("GitHub release tag proof requires repo (OWNER/REPO), ref (refs/tags/NAME), "
+                               "observed_oid and peeled_commit (40-hex OIDs)")
+        result["release_tag_proof"] = tag_proof
+        extra_inputs.append(release_tag_proof_path)
     if release_path is not None:
         release_raw = _read_regular_bytes(release_path)
         release = _json_object(release_raw, "GitHub release report")
-        release_immutable, head_mismatch = _release_state(release, snapshot, limitations)
+        release_immutable, head_mismatch = _release_state(release, snapshot, limitations, tag_proof)
         extra_inputs.append(release_path)
 
     if result["head_sha"] != snapshot or head_mismatch:
         outcome = "stale_revision"
-    elif result["jobs_failed"]:
+    elif result["jobs_failed"] or conclusion in _FAILED:
         outcome = "fail"
-    elif result["jobs_passed"] < result["jobs_total"]:
+    elif result["jobs_passed"] < result["jobs_total"] or status != "completed" or conclusion != "success":
         outcome = "partial"
     else:
         outcome = "pass"
@@ -120,11 +165,18 @@ def ingest_gh_actions(
     if release_path is not None:
         native.append({"role": "gh_release", "media_type": "application/json", "digest": sha256_bytes(release_raw)})
         paths["gh_release"] = _native_path(release_path, artifacts_dir)
+    if release_tag_proof_path is not None:
+        native.append({"role": "gh_release_tag_proof", "media_type": "application/json",
+                       "digest": sha256_bytes(proof_raw)})
+        paths["gh_release_tag_proof"] = _native_path(release_tag_proof_path, artifacts_dir)
     native.append({"role": "gh_run", "media_type": "application/json", "digest": sha256_bytes(raw)})
     paths["gh_run"] = _native_path(run_path, artifacts_dir)
     native_digests = {item["role"]: item["digest"] for item in native}
     if execution_digest is None:
-        execution_digest = sha256_bytes(jcs_bytes({"snapshot": snapshot, "inputs": native_digests, **manifest_extras}))
+        manifest = {"snapshot": snapshot, "inputs": native_digests, **manifest_extras}
+        if "attempt" in run or "run_attempt" in run:
+            manifest["attempt"] = run.get("attempt", run.get("run_attempt"))
+        execution_digest = sha256_bytes(jcs_bytes(manifest))
     result.update(obligation=obligation, release_immutable=release_immutable, outcome=outcome, **result_extras)
     body = _evidence_body(
         profile=GH_ACTIONS_PROFILE, result=result, subject_id=subject_id, snapshot=snapshot, domain=domain,

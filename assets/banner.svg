@@ -69,7 +69,7 @@
     <path d="M10 24H20" stroke="#9FB5AD" stroke-width="1.1"/>
     <circle cx="15" cy="17" r="1.45" fill="#74FFE4"/>
   </g>
-  <g class="mono" font-size="11.5" font-weight="600" letter-spacing="1">
+  <g class="mono" font-size="12" font-weight="600" letter-spacing=".85">
     <text x="80" y="41" fill="#7DD3FC">ASSERTIDE 0.1 <tspan fill="#9FB5AD">/</tspan> EVIDENCE-BOUND CLAIMS <tspan fill="#9FB5AD">/</tspan> <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
     <text x="1164" y="41" text-anchor="end" fill="#9FB5AD">RFC 8785 · SSHSIG · 0 DEPS</text>
   </g>
@@ -81,10 +81,10 @@
     <text x="36" y="167">deterministically, with zero external dependencies and zero operational authority.</text>
   </g>
   <line x1="904" y1="68" x2="904" y2="132" stroke="#383B3D"/>
-  <g class="mono" font-size="11.5">
-    <text x="920" y="79" fill="#59E1BE" font-weight="600" letter-spacing=".7">● EVIDENCE/1 · RFC 8785</text>
-    <text x="920" y="98" fill="#9FB5AD">OpenSSH sshsig · 0 Deps</text>
-    <text x="920" y="117" fill="#EEECE6"><tspan fill="#F9BC53">action_authority: none</tspan> · Read-Only</text>
+  <g class="mono" font-size="12">
+    <text x="920" y="79" fill="#59E1BE" font-weight="600" letter-spacing=".5">● EVIDENCE/1 · RFC 8785</text>
+    <text x="920" y="99" fill="#9FB5AD">OpenSSH sshsig · 0 Deps</text>
+    <text x="920" y="119" fill="#EEECE6"><tspan fill="#F9BC53">action_authority: none</tspan></text>
   </g>
 
   <g clip-path="url(#tide-band)">
@@ -158,21 +158,21 @@
     <text x="56" y="247" fill="#38BDF8">01</text>
     <text x="1144" y="247" text-anchor="end" fill="#59E1BE">03</text>
   </g>
-  <g class="mono" font-size="11.5">
-    <text x="104" y="244" fill="#7DD3FC" font-weight="600" letter-spacing=".8">CLAIM &amp; RECEIPTS</text>
-    <text x="56" y="267" fill="#C5C8C2">GIT/CI · DRIFT · COUNTERGREEN · SHIFT-AUDIT</text>
-    <text x="1098" y="244" text-anchor="end" fill="#59E1BE" font-weight="600" letter-spacing=".8">SCOPED VERDICT</text>
-    <text x="1104" y="269" text-anchor="end" fill="#F9BC53" letter-spacing=".45">DEFER / OVERCLAIM DAMPED</text>
-    <text x="1104" y="358" text-anchor="end" fill="#74FFE4" font-weight="600" letter-spacing=".45">ALLOW · SCOPED · auth: none</text>
-    <text x="600" y="383" text-anchor="middle" fill="#EEECE6" font-weight="600" letter-spacing="1">
+  <g class="mono" font-size="12">
+    <text x="104" y="244" fill="#7DD3FC" font-weight="600" letter-spacing=".7">CLAIM &amp; RECEIPTS</text>
+    <text x="56" y="267" fill="#C5C8C2">GIT/CI · DRIFT · COUNTERGREEN · SHIFT</text>
+    <text x="1098" y="244" text-anchor="end" fill="#59E1BE" font-weight="600" letter-spacing=".7">SCOPED VERDICT</text>
+    <text x="1104" y="269" text-anchor="end" fill="#F9BC53" letter-spacing=".4">DEFER / OVERCLAIM DAMPED</text>
+    <text x="1104" y="358" text-anchor="end" fill="#74FFE4" font-weight="600" letter-spacing=".4">ALLOW · SCOPED · auth: none</text>
+    <text x="600" y="383" text-anchor="middle" fill="#EEECE6" font-weight="600" letter-spacing=".9">
       <tspan fill="#59E1BE">02</tspan> / A-FRAME KERNEL
     </text>
   </g>
 
   <line x1="36" y1="398" x2="1164" y2="398" stroke="#383B3D"/>
-  <g class="mono" font-size="11.5" letter-spacing=".42">
+  <g class="mono" font-size="12" letter-spacing=".3">
     <text x="36" y="421" fill="#7DD3FC" font-weight="600">EVIDENCE IN <tspan fill="#9FB5AD" font-weight="400">/ NATIVE BYTES PRESERVED</tspan></text>
     <text x="600" y="421" text-anchor="middle" fill="#9FB5AD">ANCHOR LINE / IMMUTABLE LEDGER</text>
-    <text x="1164" y="421" text-anchor="end" fill="#F9BC53" font-weight="600">AUTHORITY STOP <tspan fill="#9FB5AD" font-weight="400">/ NO OPERATIONAL GRANT</tspan></text>
+    <text x="1164" y="421" text-anchor="end" fill="#F9BC53" font-weight="600">AUTHORITY STOP <tspan fill="#9FB5AD" font-weight="400">/ NO GRANT</tspan></text>
   </g>
 </svg>

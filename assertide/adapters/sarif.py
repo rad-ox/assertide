@@ -15,11 +15,47 @@ from . import (
     bind_build_artifacts, build_carrier, require_adapter_enabled, signing_payloads_for,
 )
 
+_LEVELS = {"error", "warning", "note", "none"}
+_SUPPRESSION_STATUSES = {"accepted", "rejected", "underReview"}
+
 
 def _objects(value: object, field: str) -> list[dict]:
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
         raise AdapterError(f"SARIF {field} must be an array of objects")
     return value
+
+
+def _rule_levels(tool: dict, driver: dict) -> tuple[dict[str, object], list[object]]:
+    by_id: dict[str, object] = {}
+    driver_levels: list[object] = []
+    for component in (driver, *_objects(tool.get("extensions", []), "tool.extensions")):
+        for rule in _objects(component.get("rules", []), "tool component rules"):
+            config = rule.get("defaultConfiguration", {})
+            if not isinstance(config, dict):
+                raise AdapterError("SARIF rule defaultConfiguration must be an object")
+            level = config.get("level", "warning")
+            rule_id = rule.get("id")
+            if isinstance(rule_id, str):
+                by_id.setdefault(rule_id, level)
+            if component is driver:
+                driver_levels.append(level)
+    return by_id, driver_levels
+
+
+def _effective_level(finding: dict, by_id: dict[str, object], driver_levels: list[object]) -> str:
+    if "level" in finding:
+        level = finding["level"]
+    else:
+        rule_id, index = finding.get("ruleId"), finding.get("ruleIndex")
+        if isinstance(rule_id, str) and rule_id in by_id:
+            level = by_id[rule_id]
+        elif type(index) is int and 0 <= index < len(driver_levels):
+            level = driver_levels[index]
+        else:
+            level = "warning"
+    if not isinstance(level, str) or level not in _LEVELS:
+        raise AdapterError("invalid SARIF result or rule level")
+    return level
 
 
 def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
@@ -30,7 +66,8 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
         raise AdapterError("SARIF report must contain at least one run")
     tools, revisions = set(), []
     levels: Counter[str] = Counter()
-    suppressed = missing_revision_runs = 0
+    suppressed = unaccepted = missing_revision_runs = 0
+    invocation_failed = False
     for run in runs:
         tool = run.get("tool", {})
         driver = tool.get("driver", {}) if isinstance(tool, dict) else None
@@ -51,13 +88,23 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
         if not run_revs:
             missing_revision_runs += 1
         revisions.extend(run_revs)
+        by_id, driver_levels = _rule_levels(tool, driver)
+        invocations = _objects(run.get("invocations", []), "invocations")
+        invocation_failed |= any(inv.get("executionSuccessful") is False for inv in invocations)
         for finding in _objects(run.get("results", []), "results"):
-            if _objects(finding.get("suppressions", []), "suppressions"):
+            level = _effective_level(finding, by_id, driver_levels)
+            suppressions = _objects(finding.get("suppressions", []), "suppressions")
+            accepted = False
+            for suppression in suppressions:
+                status = suppression.get("status", "accepted")
+                if not isinstance(status, str) or status not in _SUPPRESSION_STATUSES:
+                    raise AdapterError("invalid SARIF suppression status")
+                accepted |= status == "accepted"
+            if accepted:
                 suppressed += 1
                 continue
-            level = finding.get("level", "warning")
-            if not isinstance(level, str) or level not in {"error", "warning", "note", "none"}:
-                raise AdapterError("invalid SARIF result level")
+            if suppressions:
+                unaccepted += 1
             levels[level] += 1
 
     limitations = []
@@ -71,13 +118,17 @@ def _summarize(report: dict, snapshot: str) -> tuple[dict, list[str]]:
         limitations.append(f"sarif_revision_mismatch: {mismatch} != {snapshot}")
     if suppressed:
         limitations.append(f"sarif_suppressed: {suppressed}")
+    if unaccepted:
+        limitations.append(f"sarif_unaccepted_suppression: {unaccepted}")
+    if invocation_failed:
+        limitations.append("sarif_invocation_failed")
     stale = not revisions or missing_revision_runs > 0 or mismatch is not None
     return {
         "tool": ",".join(sorted(tools)) or "unknown",
         "revision_id": mismatch if mismatch is not None else (None if missing_revision_runs else revisions[0]),
         "errors": levels["error"], "warnings": levels["warning"], "notes": levels["note"] + levels["none"],
         "runs_checked": len(runs),
-        "outcome": "stale_revision" if stale else "fail" if levels["error"] else "pass",
+        "outcome": "stale_revision" if stale else "fail" if levels["error"] or invocation_failed else "pass",
     }, limitations
 
 

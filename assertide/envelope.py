@@ -9,6 +9,8 @@ from datetime import datetime
 from typing import Any
 
 from .jcs import JCSError, MAX_SAFE_INT, SHA256_PATTERN, evidence_id
+from .keelpin import PROFILE as KEELPIN_PROFILE, valid_body as _valid_keelpin_body
+from .riskweir import PROFILE as RISKWEIR_PROFILE, valid_body as _valid_riskweir_body
 
 
 SCHEMA_ID = "evidence/1"
@@ -26,13 +28,15 @@ TOMBSTONE_PROFILE = "drift.tombstone@1"
 SHIFT_PROFILE = "applicability.shift@1"
 SARIF_PROFILE = "ci.sarif@1"
 GH_ACTIONS_PROFILE = "ci.gh_actions@1"
+GH_ATTESTATION_PROFILE = "ci.gh_attestation@1"
 SHIFT_COVERAGE_LIMITATION = "covered_share is population monitoring coverage, not probability of correctness"
 EXECUTIVE_PROFILES = frozenset({
-    "ci.test_run@1", "ci.fix_check@1", "drift.gate@1", SHIFT_PROFILE, SARIF_PROFILE, GH_ACTIONS_PROFILE,
+    "ci.test_run@1", "ci.fix_check@1", "drift.gate@1", SHIFT_PROFILE, SARIF_PROFILE,
+    GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE,
 })
 KNOWN_PROFILES = EXECUTIVE_PROFILES | frozenset({
     "ci.obligation@1", "evidence.change@1", "claim.verdict@1",
-    "countergreen.replay@1", CHALLENGE_PROFILE, TOMBSTONE_PROFILE,
+    "countergreen.replay@1", CHALLENGE_PROFILE, TOMBSTONE_PROFILE, KEELPIN_PROFILE, RISKWEIR_PROFILE,
 })
 CLAIM_KINDS = frozenset({"observed", "reported", "inferred", "assumed", "hypothesis", "normative", "predictive", "unknown"})
 VERDICT_STATUSES = frozenset({"established", "supported", "partial", "unresolved", "contested", "refuted"})
@@ -44,7 +48,23 @@ _EXECUTION = re.compile(rf"(?:dr2x:)?{SHA256_PATTERN}")
 _GIT_SNAPSHOT = rf"git:(?:sha1:[0-9a-f]{{40}}|{SHA256_PATTERN})"
 _SNAPSHOT = re.compile(rf"{_GIT_SNAPSHOT}|{SHA256_PATTERN}")
 _GIT = re.compile(_GIT_SNAPSHOT)
+_HEX_GIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+_GH_REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+_GH_TAG_REF = re.compile(
+    r"refs/tags/(?!.*(?:\.\.|@\{))(?!.*\.$)"
+    r"(?:(?!\.)(?![^/]*\.lock(?:/|$))[^/\x00-\x20\x7f~^:?*\[\\]+/)*"
+    r"(?!\.)(?![^/]*\.lock$)[^/\x00-\x20\x7f~^:?*\[\\]+"
+)
+_SHA1_OID = re.compile(r"[0-9a-fA-F]{40}")
+_GH_WORKFLOW_URI = re.compile(r"https://[A-Za-z0-9.-]+/[^/\s]+/[^/\s]+/.+@\S+")
 _UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
+def is_test_or_drift_obligation(obligation: Any) -> bool:
+    return isinstance(obligation, str) and (
+        obligation in {"suite_tests", "drift", "drift_gate"}
+        or obligation.startswith(("dr2r:", "dr2b:", "drift."))
+    )
 _CHANGE_RELS = {"challenge": ("contradicts",), "revoke": ("revokes",),
                 "supersede": ("supersedes", "supports")}
 _CHECK_OUTCOMES = {"pass", "fail", "inconclusive"}
@@ -121,6 +141,12 @@ def _matches(pattern: re.Pattern[str], value: Any) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
+def valid_release_tag_proof(value: Any) -> bool:
+    return (_closed(value, {"repo", "ref", "observed_oid", "peeled_commit"})
+            and _matches(_GH_REPO, value["repo"]) and _matches(_GH_TAG_REF, value["ref"])
+            and all(_matches(_SHA1_OID, value[field]) for field in ("observed_oid", "peeled_commit")))
+
+
 def _member(value: Any, choices: set[str] | frozenset[str] | dict[str, Any]) -> bool:
     return isinstance(value, str) and value in choices
 
@@ -193,9 +219,23 @@ def _json_artifacts(body: dict[str, Any], roles: set[str], required_roles: set[s
             and all(item["media_type"] == "application/json" for item in native))
 
 
+def _valid_release_tag_binding(body: dict[str, Any], roles: set[str]) -> bool:
+    result = body["result"]
+    if "release_tag_proof" not in result:
+        return "gh_release_tag_proof" not in roles
+    proof = result["release_tag_proof"]
+    return ({"gh_release", "gh_release_tag_proof"} <= roles and valid_release_tag_proof(proof)
+            and (body["subject"]["snapshot"] == "git:sha1:" + proof["peeled_commit"].lower()
+                 or result["outcome"] == "stale_revision"))
+
+
 def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
     profile, result = body["profile"], body["result"]
     execution = body["context"]["execution"]
+    if profile == KEELPIN_PROFILE:
+        return _valid_keelpin_body(body)
+    if profile == RISKWEIR_PROFILE:
+        return _valid_riskweir_body(body)
     if (profile in {"countergreen.replay@1", CHALLENGE_PROFILE, TOMBSTONE_PROFILE}
             and execution is not None and not _matches(_SHA256, execution)):
         return False
@@ -224,13 +264,37 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
     if profile == GH_ACTIONS_PROFILE:
         counts = {"jobs_total", "jobs_passed", "jobs_failed", "jobs_skipped", "jobs_cancelled"}
         return (_build_result(result, counts | {"obligation", "workflow_run_id", "head_sha", "skipped_jobs",
-                                                "failed_jobs", "release_immutable", "outcome"})
+                                                "failed_jobs", "release_immutable", "outcome"},
+                              _BUILD_OPTIONAL | {"release_tag_proof"})
                 and _text(result["obligation"]) and _text(result["workflow_run_id"])
                 and _matches(_GIT, result["head_sha"]) and all(_count(result[key]) for key in counts)
                 and all(_strings(result[key]) and _ordered(result[key]) for key in ("skipped_jobs", "failed_jobs"))
                 and (result["release_immutable"] is None or type(result["release_immutable"]) is bool)
                 and _member(result["outcome"], {"pass", "fail", "partial", "stale_revision"})
-                and "gh_run" in roles)
+                and "gh_run" in roles and _valid_release_tag_binding(body, roles))
+    if profile == GH_ATTESTATION_PROFILE:
+        required_fields = {
+            "obligation", "artifact_name", "artifact_digest", "source_repo", "source_commit",
+            "signer_workflow", "signer_digest", "predicate_type", "oidc_issuer",
+            "verified_timestamps", "verification_source", "outcome",
+        }
+        if not _build_result(result, required_fields):
+            return False
+        artifact_bound = any(
+            item["role"].startswith("artifact:") and item["digest"] == result["artifact_digest"]
+            for item in body["native"]
+        )
+        return (_text(result["obligation"]) and not is_test_or_drift_obligation(result["obligation"])
+                and _text(result["artifact_name"]) and _matches(_SHA256, result["artifact_digest"])
+                and _matches(_GH_REPO, result["source_repo"]) and _matches(_GIT, result["source_commit"])
+                and _matches(_GH_WORKFLOW_URI, result["signer_workflow"])
+                and _matches(_HEX_GIT, result["signer_digest"])
+                and _text(result["predicate_type"]) and _text(result["oidc_issuer"])
+                and _count(result["verified_timestamps"])
+                and (result["outcome"] != "pass" or result["verified_timestamps"] >= 1)
+                and _member(result["verification_source"], {"gh_cli_verified", "trusted_step_output"})
+                and _member(result["outcome"], {"pass", "fail", "stale_revision"})
+                and "gh_attestation" in roles and artifact_bound)
     if profile == "evidence.change@1":
         deps = body["deps"]
         return (_closed(result, {"event"}) and _member(result["event"], _CHANGE_RELS)

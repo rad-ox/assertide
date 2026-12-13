@@ -14,7 +14,7 @@ test:
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -p 'test_*.py' -v
 
 interop:
-	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -p 'test_drift_evidence_interop.py' -v
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -p 'test_*_evidence_interop.py' -v
 
 freeze-check:
 	@if [ -f evals/FREEZE_MANIFEST.json ]; then \
@@ -73,8 +73,11 @@ def fail(error):
     raise error
 
 found = False
-for directory, _, names in os.walk(".", onerror=fail):
+for directory, dirs, names in os.walk(".", onerror=fail):
+    dirs[:] = [d for d in dirs if d not in {"__pycache__", ".git"}]
     for name in names:
+        if name.endswith(".pyc"):
+            continue
         path = Path(directory) / name
         if stat.S_ISREG(path.lstat().st_mode):
             with path.open("rb") as stream:

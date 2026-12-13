@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "assertide"
-version = "0.1.1"
+version = "0.1.2"
 description = "Evidence-bound claim admissibility and invalidation kernel (standalone, stdlib-only, action_authority=none)"
 readme = "README.md"
 license = { file = "LICENSE" }
