@@ -4,7 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "CI depth: auto (diff-driven), fast, or full"
+        type: choice
+        default: auto
+        options: [auto, fast, full]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +22,60 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+      heavy: ${{ steps.detect.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: detect
+        env:
+          MODE: ${{ github.event.inputs.mode || 'auto' }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "schedule" ] || [ "$MODE" = "full" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$MODE" = "fast" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "heavy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=""
+          if [ "$EVENT" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            changed="$(git diff --name-only "$PR_BASE...HEAD" 2>/dev/null || true)"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            changed="$(git diff --name-only "$PUSH_BEFORE" HEAD 2>/dev/null || true)"
+          fi
+          if [ -z "$changed" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s\n' "$changed" | grep -qvE '^(README\.md|LICENSE.*|docs/|assets/|\.github/.*\.md$|\.github/dependabot\.yml$)'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "heavy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$changed" | grep -qE '^(assertide/|scripts/|schemas/|evals/|tests/|Makefile$|pyproject\.toml$|\.github/workflows/ci\.yml$)'; then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "heavy=false" >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,5 +85,63 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Verify OpenSSH and Python stdlib-only suite
-        run: PYTHONDONTWRITEBYTECODE=1 make ci
+      - name: Docs & SVG fast path
+        if: ${{ needs.scope.outputs.docs_only == 'true' }}
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 make svg-check check-no-keys
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -B -m unittest \
+            tests.test_slice3_halflife.Slice3HalfLifeTests.test_readme_relative_markdown_links_resolve_inside_repository
+      - name: Verify OpenSSH and parallel Python stdlib-only suite
+        if: ${{ needs.scope.outputs.docs_only != 'true' }}
+        env:
+          HEAVY: ${{ needs.scope.outputs.heavy }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          make smoke freeze-check svg-check demo check-no-keys
+          python3 -B - <<'PY'
+          import concurrent.futures, os, subprocess, sys
+          from pathlib import Path
+
+          all_files = sorted(Path("tests").glob("test_*.py"))
+          heavy_first = ["test_slice2_adapters.py", "test_slice3_halflife.py", "test_slice1_conformance.py",
+                         "test_hardening_regressions.py", "test_cli_ux_improvements.py"]
+          if os.environ.get("HEAVY") == "true":
+              order = {name: i for i, name in enumerate(heavy_first)}
+              targets = sorted(all_files, key=lambda p: (order.get(p.name, 99), p.name))
+          else:
+              fast_set = {"test_action_and_packaging.py", "test_llm_first_ux.py", "test_adapters_hardening.py"}
+              targets = [p for p in all_files if p.name in fast_set]
+
+          def run_one(path: Path):
+              env = {**os.environ, "PYTHONPATH": ".", "PYTHONDONTWRITEBYTECODE": "1"}
+              res = subprocess.run([sys.executable, "-B", "-m", "unittest", str(path)],
+                                   env=env, capture_output=True, text=True)
+              return path.name, res.returncode, res.stdout + res.stderr
+
+          workers = max(1, min(4, os.cpu_count() or 2))
+          failed = []
+          with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+              for name, rc, out in pool.map(run_one, targets):
+                  print(f"=== {name} (rc={rc}) ===", flush=True)
+                  if rc != 0:
+                      print(out, flush=True)
+                      failed.append(name)
+          if failed:
+              raise SystemExit(f"Failed test modules: {', '.join(failed)}")
+          print(f"Passed {len(targets)} test modules in parallel (workers={workers}).")
+          PY
+
+  export-check:
+    needs: scope
+    if: ${{ needs.scope.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Verify allowlisted MIT public export (source checkout only)
+        run: PYTHONDONTWRITEBYTECODE=1 make export-check
