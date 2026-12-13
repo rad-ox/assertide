@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from assertide import admit_dossier, evidence_id, jcs_bytes, judge_dossier, load_trust_policy, sha256_bytes
-from assertide.keelpin import PREDICATE, PROFILE, matrix_obligation
+from assertide.keelpin import PREDICATE, PREDICATE_V2, PROFILE, PROFILE_V2, matrix_obligation, native_problem, vote
 from assertide.trust import find_ssh_keygen
 
 
@@ -204,6 +204,86 @@ class KeelpinEvidenceInteropTests(unittest.TestCase):
         result = self.run_command(ROOT / "scripts/assertide", "ingest", "keelpin-evidence", source, "--json")
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(json.loads(result.stdout)["receipts"], [])
+
+    def test_keelpin_v2_jcs_golden_from_node(self):
+        path = ROOT / "evals/vectors/keelpin-v2/jcs-golden.json"
+        fixture_path = SIBLING / "evals/fixtures/delete_v2/jcs-golden.json"
+        vector = json.loads(path.read_bytes())
+        if fixture_path.is_file():
+            self.assertEqual(path.read_bytes(), fixture_path.read_bytes())
+        self.assertEqual(jcs_bytes(vector["value"]), vector["canonical"].encode())
+        self.assertEqual(sha256_bytes(jcs_bytes(vector["value"])), vector["digest"])
+
+    @unittest.skipUnless((SIBLING / "keelpin_enterprise/compat_v2.py").is_file(), "requires sibling Keelpin Enterprise")
+    def test_live_v2_exact_sets_and_external_plan(self):
+        fixtures = SIBLING / "evals/fixtures"
+        repo = self.root / "consumer"
+        shutil.copytree(fixtures / "delete_v2/rounding", repo)
+        reference = fixtures / "delete_check/case_02_still_needed_entrypoints"
+        shutil.copyfile(reference / "pyproject.toml", repo / "pyproject.toml")
+        lock_data = json.loads((reference / "behavior.lock.json").read_bytes())
+        prop = lock_data["properties"][0]
+        prop["fixture"] = {"path": "observe.py", "sha256": sha256_bytes((repo / "observe.py").read_bytes()),
+                           "entrypoint": "observe"}
+        prop["inputs"] = {"amount": "2.225", "variant": "redundant"}
+        prop["comparison"]["expected"] = "2.23"
+        lock_data["workarounds"] = [{
+            "id": wid, "code_ref": "consumer_app.py:enabled", "protected_properties": [prop["id"]],
+            "selectors": {"kind": "env_vars", "with_workaround": {key: "1"}, "without_workaround": {key: "0"}},
+        } for wid, key in (("wa-a", "WA_A"), ("wa-b", "WA_B"))]
+        lock = repo / "behavior.lock.json"
+        lock.write_bytes(jcs_bytes(lock_data))
+        outputs = []
+        for i, members in enumerate((["wa-a"], ["wa-b"], ["wa-a", "wa-b"])):
+            plan = self.root / f"plan-{i}.json"
+            plan.write_bytes(jcs_bytes({"schema": "keelpin.removal-plan/1", "removal_sets": [{"members": members}]}))
+            report = self.root / f"report-{i}.json"
+            result = self.run_command(ENTRYPOINT, "delete-check", "--schema-version", "2", "--repo", repo,
+                                      "--lock", lock.name, "--find-links", fixtures / "wheelhouse", "--removal-plan",
+                                      plan, "--cache-dir", self.root / "cache", "--out", report, "--json")
+            self.assertEqual(result.returncode, 2 if i == 2 else 0, result.stderr)
+            source = self.root / f"carrier-{i}.json"
+            opts = ("--issuer", "keelpin-ci", "--subject-id", "invoice", "--observed-at", NOW,
+                    "--origin", "runner:keelpin", "--report", report, "--lock", lock)
+            denied = self.run_command(ENTRYPOINT, "export-evidence", *opts)
+            self.assertNotEqual(denied.returncode, 0)
+            result = self.run_command(ENTRYPOINT, "export-evidence", *opts, "--plan", plan, "--out", source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            carrier = json.loads(source.read_bytes())
+            body = carrier["body"]
+            self.assertEqual(body["profile"], PROFILE_V2)
+            self.assertEqual(carrier["id"], evidence_id(body))
+            raw = {name: path.read_bytes() for name, path in (("lock", lock), ("plan", plan), ("report", report))}
+            self.assertIsNone(native_problem(body, raw))
+            self.assertIsNotNone(native_problem(body, {"lock": raw["lock"], "report": raw["report"]}))
+            self.assertEqual(vote(body)[1], "keelpin_behavior_modified" if i == 2 else "supports")
+            downgraded = {**body, "profile": PROFILE}
+            self.assertIsNotNone(native_problem(downgraded, raw))
+            tampered = deepcopy(body)
+            tampered["limitations"] = ["less restrictive"]
+            self.assertIsNotNone(native_problem(tampered, raw))
+            outputs.append(carrier | {"artifact_paths": {"lock": lock.relative_to(self.root).as_posix(),
+                                                         "report": report.name, "plan": plan.name},
+                                      "runner_attested": True})
+        joint = outputs[-1]["body"]
+        keys = [matrix_obligation(c["body"]) for c in outputs]
+        self.assertEqual(len(set(keys)), 3)
+        policy = jcs_bytes(dict(policy_id="p", predicate=PREDICATE_V2, required_obligations=[keys[-1]],
+                                min_independent_origins=1, allow_scope_inclusion=False, required_status="established"))
+        trust = load_trust_policy(jcs_bytes({
+            "schema": "assertide.trust/1", "trust_root_id": "test", "allowed_algorithms": ["ssh-ed25519"],
+            "trusted_origins": ["runner:keelpin"], "pinned_policy_digest": sha256_bytes(policy),
+            "issuers": {"keelpin-ci": {"principals": ["keelpin-ci"], "public_keys": [],
+                                      "allowed_profiles": [PROFILE_V2], "runner_attested_profiles": [PROFILE_V2]}},
+        }))
+        claim = jcs_bytes(dict(claim_id="claim", as_of=NOW, subject=joint["subject"], predicate=PREDICATE_V2))
+        singles = admit_dossier(outputs[:2], trust, artifacts_dir=self.root, allow_runner_attested=True)
+        self.assertEqual(set(singles.admissible), {o["id"] for o in outputs[:2]})
+        self.assertEqual(judge_dossier(singles, claim, policy, trust)["decision"], "defer")
+        all_cases = admit_dossier(outputs, trust, artifacts_dir=self.root, allow_runner_attested=True)
+        verdict = judge_dossier(all_cases, claim, policy, trust)
+        self.assertEqual(verdict["decision"], "deny")
+        self.assertEqual(verdict["action_authority"], "none")
 
     @unittest.skipUnless(ENTRYPOINT.is_file() and (EXAMPLE / "wheelhouse").is_dir() and find_ssh_keygen(),
                          "requires sibling Keelpin offline fixtures and OpenSSH")

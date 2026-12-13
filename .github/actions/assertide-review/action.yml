@@ -4,8 +4,13 @@ inputs:
   case-dir:
     description: "Dossier directory with claim.json, caller-controlled policy.json and trust_policy.json, and receipts.json and/or ledger.jsonl."
     required: true
+  trust-config:
+    description: "Optional external trust config file (outside the candidate repository) overriding case-local policy and trust."
   as-of:
-    description: "Optional UTC override (YYYY-MM-DDThh:mm:ssZ); otherwise use the claim time."
+    description: "Optional UTC override (YYYY-MM-DDThh:mm:ssZ); otherwise follow the clock input."
+  clock:
+    description: 'Clock mode when as-of is omitted: "claim" (historical replay at claim.as_of, default) or "now" (current UTC review).'
+    default: "claim"
   format:
     description: "Log format: brief, md, text or json."
     default: "brief"
@@ -38,7 +43,9 @@ runs:
       shell: bash
       env:
         CASE_DIR: ${{ inputs.case-dir }}
+        TRUST_CONFIG: ${{ inputs.trust-config }}
         AS_OF: ${{ inputs.as-of }}
+        CLOCK: ${{ inputs.clock }}
         FORMAT: ${{ inputs.format }}
         ALLOW_RUNNER_ATTESTED: ${{ inputs.allow-runner-attested }}
         MODE: ${{ inputs.mode }}
@@ -46,6 +53,7 @@ runs:
       run: |
         python3 -I -B -X utf8 - <<'PY'
         from contextlib import redirect_stdout
+        from datetime import datetime, timezone
         import io
         import json
         import os
@@ -65,6 +73,9 @@ runs:
                 raise ValueError("mode must be shadow or gate")
             if env["FORMAT"] not in ("brief", "md", "text", "json"):
                 raise ValueError("format must be brief, md, text or json")
+            clock = env.get("CLOCK", "claim") or "claim"
+            if clock not in ("claim", "now"):
+                raise ValueError("clock must be claim or now")
             for flag in ("ALLOW_RUNNER_ATTESTED", "WRITE_SUMMARY"):
                 if env[flag] not in ("true", "false"):
                     raise ValueError(f"{flag} must be true or false")
@@ -72,8 +83,12 @@ runs:
             script = repo_root / "scripts/assertide"
             command = [sys.executable, "-I", "-B", "-X", "utf8", str(script), "review",
                        "--case=" + env["CASE_DIR"]]
+            if env.get("TRUST_CONFIG"):
+                command.append("--trust-config=" + env["TRUST_CONFIG"])
             if env["AS_OF"]:
                 command.append("--as-of=" + env["AS_OF"])
+            elif clock == "now":
+                command.append("--as-of=" + datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
             if env["ALLOW_RUNNER_ATTESTED"] == "true":
                 command.append("--allow-runner-attested")
 

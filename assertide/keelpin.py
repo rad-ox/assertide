@@ -4,10 +4,14 @@ import re
 from collections import Counter
 
 from .jcs import MAX_SAFE_INT, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes
+from . import keelpin_v2
 
 
 PROFILE = "keelpin.compat@1"
 PREDICATE = "dependency_compatible_for_scope"
+PROFILE_V2 = keelpin_v2.PROFILE
+PREDICATE_V2 = keelpin_v2.PREDICATE
+PROFILES = frozenset({PROFILE, PROFILE_V2})
 DOMAIN = "dependency_compatibility"
 STATUSES = ("preservato", "modificato", "non verificato")
 COMPLETIONS = ("completed", "partial", "failed", "safely_aborted")
@@ -57,6 +61,8 @@ def _overall(counts):
 
 
 def valid_body(body):
+    if body.get("profile") == PROFILE_V2:
+        return keelpin_v2.valid_body(body)
     result, scope = body["result"], body["subject"]["scope"]
     roles = {item["role"]: item for item in body["native"]}
     if not (result.keys() == FIELDS and result["mode"] in ("compare", "delete-check")
@@ -89,6 +95,8 @@ def valid_body(body):
 
 def native_problem(body, artifacts):
     """Compare the receipt to the exact digest-checked native JSON bytes."""
+    if body.get("profile") == PROFILE_V2:
+        return keelpin_v2.native_problem(body, artifacts)
     try:
         report, lock = (load_strict_json(artifacts[role]) for role in ("report", "lock"))
         result = body["result"]
@@ -148,6 +156,8 @@ def native_problem(body, artifacts):
 
 def matrix_obligation(body):
     """Name the entire locked matrix, independent of its observed outcomes."""
+    if body.get("profile") == PROFILE_V2:
+        return keelpin_v2.vote(body)[0]
     result = body["result"]
     coordinates = sorted({
         jcs_bytes(_coordinate(result["mode"], row)).decode("utf-8")
@@ -158,6 +168,8 @@ def matrix_obligation(body):
 
 
 def vote(body):
+    if body.get("profile") == PROFILE_V2:
+        return keelpin_v2.vote(body)
     result = body["result"]
     obligation = matrix_obligation(body)
     if result["completion_state"] != "completed":

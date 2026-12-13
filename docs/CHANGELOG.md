@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Epistemic hardening & prospective plans:** Decouple `ingest git-ci --case` quantifier from `claim.json`; enforce `profile_capability_quantifiers` pre-signing and in `check_verdict_certificate`; add `ci.test_run@2` (distinct collected/executed/passed per-ID census, `retry_policy`, `execution_identity`, `oracle_id`, `plan_digest`) and `ci.execution_plan@1` (`ingest execution-plan` with `expected_cases` and `expected_groups` completeness checks via `execution_identity.group`, `missing_expected_groups`, `authorized_exclusions`, and `check_verdict_certificate` verification).
+- **Verified alternatives, `first_gap`, clock provenance & multi-horizons:** Re-evaluate strictly narrower comparable quantifiers into certificate-verified `verified_alternatives`, expose concrete blocking witnesses in `first_gap`, report `as_of`/`clock_mode` (`historical_replay` vs `caller_pinned`), add `claim_stable_until`/`resilience_stable_until`/`review_by`, and support opt-in `attested_replication` + `require_distinct_oracles` with common-cause disclosures.
+- **Impact indexing & UNDEC cycle diagnostics:** Index `oracle_id`, `plan_id`, `plan_digest`, and `ci.execution_plan@1` in `ReverseIndex` and `impact_for_receipt` (`impact --changed`/`--receipt`); expose structured `undecided_cycles` (`cycle_nodes`, `attack_chain`, `attack_edges`) for `change_cycle_undecided` in verdicts, `first_gap`, and `brief`/`handoff` reports.
+- **Interop `@2`:** Add `countergreen.replay@2` and **Keelpin `compat@2`** (`delete-check/2` removal plans and matrices where `workaround_removal_preserves_scope` refers only to pinned tested cases and singleton receipts cannot satisfy a joint-removal obligation; legacy `@1` remains separate and cannot substitute for `@2`).
+- **GitHub Action & isolated skill bundle:** Expose root composite `action.yml` (with `clock`/`as-of` inputs and Step Summary), add `templates/workflows/assertide-review.yml`, and isolate the public Agent Skill bundle under `skills/assertide/` in `scripts/export_public.py`.
+
 ## v0.1.2 (2026-12-12)
 
 - **Trust policy config & actionable `DEFER`:** Add external `--trust-config <file>` for `init`/`review` (strict mechanism/policy split, zero hardcoded presets) and actionable `DEFER` next-step options with impacts while keeping `action_authority: "none"`.

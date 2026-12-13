@@ -22,12 +22,13 @@ Pin policy/trust and UTC time. Match subject, snapshot and scope; require disjoi
 
 | Route | Command | Semantics |
 |---|---|---|
-| Dossier | `assertide review --case "$DIR" --format brief` | Checks the `allow` certificate under pinned policy and trust. |
-| **DRIFT** | `ingest drift` converts gate JSON; `ingest drift-evidence` imports bare JSONL as advisory. | Preserves IDs/origins; `bound != verified`, waivers non-supporting, `scope_restricted`, fixed-artifact challenge, external-authority tombstone. |
-| **Countergreen** (`replay@1`) | `review` on `evidence/1`, or `ingest countergreen --record "$REC" --receipt "$RCPT" --verifier-cmd ...` | Preserves `owner_decision: null`; stale HEAD is rejected; `gap_witness` contests completion/fix claims without refuting HEAD. |
-| **Keelpin** (`compat@1`) | `ingest keelpin-evidence "$EXPORT" --report "$REPORT" --lock "$LOCK"` | Advisory import; pin `matrix_obligations` under `dependency_compatible_for_scope`. Authenticate for exact tested cases; no upgrade or removal mandate. |
-| **Riskweir** (`sequential@1`) | `ingest riskweir-evidence "$EXPORT"` | Pin `sequential_obligations`; authenticate the anchored crossing for exact `statistical` scope. `prosegui` leaves debt open; `incomparabile` is contrary. No promotion mandate. |
-| Ledger | `impact --ledger "$L" --receipt "$R"` · `verify-ledger --ledger "$L" --checkpoint "$CP"` | Finds affected verdicts; does not authenticate receipts. |
+| Dossier | `assertide review --case "$DIR" --format brief` | Checks `allow` certificate under pinned policy and trust. |
+| **CI v2 & Plan** (`ci.test_run@2`, `ci.execution_plan@1`) | `ingest git-ci --profile-version 2`; `ingest execution-plan` | Per-ID census, `expected_cases`/`expected_groups` completeness, `attested_replication`. |
+| **DRIFT** | `ingest drift` (gate JSON); `ingest drift-evidence` (bare JSONL, advisory). | Preserves IDs/origins; `bound != verified`, waivers non-supporting, `scope_restricted`, fixed-artifact challenge, external-authority tombstone. |
+| **Countergreen** (`countergreen.replay@1`, `countergreen.replay@2`) | `review` on `evidence/1`, or `ingest countergreen --record "$REC" --receipt "$RCPT" --verifier-cmd ...` | `owner_decision: null`; stale HEAD rejected; `gap_witness` contests completion/fix without refuting HEAD. |
+| **Keelpin** (`keelpin.compat@1`, `keelpin.compat@2`) | `ingest keelpin-evidence "$EXPORT" --report "$REPORT" --lock "$LOCK"` | Advisory import; pin `matrix_obligations` for exact tested matrices/removal plans; no upgrade/removal mandate. |
+| **Riskweir** (`sequential@1`) | `ingest riskweir-evidence "$EXPORT"` | Pin `sequential_obligations`; authenticate anchored crossing for exact `statistical` scope. `prosegui` stays open; `incomparabile` refutes. No promotion mandate. |
+| Ledger | `impact --ledger "$L" --receipt "$R"` · `verify-ledger --ledger "$L" --checkpoint "$CP"` | Finds affected verdicts (incl. `plan`/`oracle` changes); does not authenticate receipts. |
 
 `init` with owner inputs. `"$@"` supplies adapter inputs; `--stage` copies into `$DIR/artifacts`. Sign only what the issuer can attest.
 
@@ -69,5 +70,5 @@ assertide review --case "$DIR" --format brief
 ## Output Contract
 
 `decision: allow | defer | deny` for the **original claim**; no computed verdict on a blocker.
-`narrowed_claim`, `reasons`, `references` (supporting, qualifying, contrary), `verdict_id`, plus `stable_until`/SPOF/open obligations when present.
+`narrowed_claim`, `verified_alternatives` (certificate-verified `allow` restrictions), `first_gap`, `as_of`/`clock_mode`, `reasons`, `references`, `verdict_id`, plus `stable_until`/`review_by`/SPOF/open obligations when present.
 `action_authority: "none"`; operational fields never enter the `claim.verdict@1` receipt body.

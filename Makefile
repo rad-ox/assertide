@@ -107,8 +107,10 @@ install:
 	done
 	mkdir -p "$(PREFIX_BIN)" "$(COPILOT_SKILLS)" "$(AGENTS_SKILLS)"
 	ln -sfn "$(CURDIR)/scripts/assertide" "$(PREFIX_BIN)/assertide"
-	ln -sfn "$(CURDIR)" "$(COPILOT_SKILLS)/assertide"
-	ln -sfn "$(CURDIR)" "$(AGENTS_SKILLS)/assertide"
+	@skill_src="$(CURDIR)"; \
+	if [ -f "$(CURDIR)/skills/assertide/SKILL.md" ]; then skill_src="$(CURDIR)/skills/assertide"; fi; \
+	ln -sfn "$$skill_src" "$(COPILOT_SKILLS)/assertide"; \
+	ln -sfn "$$skill_src" "$(AGENTS_SKILLS)/assertide"
 	@printf 'Installed assertide CLI -> %s/assertide\nInstalled skill links -> %s/assertide, %s/assertide\n' \
 		"$(PREFIX_BIN)" "$(COPILOT_SKILLS)" "$(AGENTS_SKILLS)"
 

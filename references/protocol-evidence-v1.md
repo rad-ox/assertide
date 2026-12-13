@@ -113,8 +113,10 @@ These are `evidence/1` profiles, not domain verifiers. Store the original native
 | Profile | Exact `result` fields and semantic limits |
 |---|---|
 | `drift.gate@1` | `{gate, proof, behavior, assurance, requirement}` plus optional `{scope_restricted, unverified_surface, waivers, warnings}` (aligned with DRIFT open `evidence/1`). `gate` is `green` or `not_green`; `proof` is `missing`, `red`, `bound`, `verified`, or `killed`. `behavior` carries `dr2b:`, `assurance` carries `dr2a:`, `requirement` carries `dr2r:` or contract-level `dr2b:sha256:<64 hex>`, and `native` contains a `verdict`. Positive support requires an authenticated binding to the snapshot and requirement. Preserve the native proof protocol, typed `waivers`, `scope_restricted`, and `unverified_surface`: `bound` is not `verified`, non-empty `waivers` never discharge an obligation (`waived_obligation_not_proof`), `scope_restricted: true` cannot satisfy `universal`, and an aggregate green gate does not supply missing proof. |
-| `countergreen.replay@1` | `{base, replay_status, semantic_status, completion_state}`. `base` is a Git SHA-1 or SHA-256 snapshot matching `subject.snapshot`'s Git prefix; `subject.snapshot` identifies HEAD. Quantifier is `single`, `tested_cases`, or `bounded`; native roles are `record` and `receipt`. A replay never discharges an obligation. Only a complete, execution-bound witness may qualify or contest an applicable claim: `gap_witness` does not establish a defect on HEAD or refute `tests_passed`. `quote_verified` does not prove applicability. Missing native bindings are recorded in `limitations` as `missing_replay_head_binding` or `missing_native_policy_pin`; ledger replay excludes these receipts as Countergreen witnesses even if the envelope is signed. Preserve the native `owner_decision: null`. |
+| `countergreen.replay@1` | Frozen legacy profile for `countergreen.record/1` + `countergreen.receipt/2` pairs: `{base, replay_status, semantic_status, completion_state}` with native roles `record` and `receipt`. Never synthesize a legacy pair from a `countergreen.witness/2` document. Preserve `owner_decision: null`. |
+| `countergreen.replay@2` | `{base, replay_status, semantic_status, head_result, base_relation, positive_control, completion_state}`. `base` is a Git SHA-1 or SHA-256 snapshot matching `subject.snapshot`'s Git prefix (`HEAD`). Quantifier is `single`, `tested_cases`, or `bounded`; `context.execution` is always the non-null SHA-256 of the canonical experimental manifest; single mandatory native role is `witness` (`countergreen.witness/2`, `application/json`). A replay never discharges an obligation. Only a complete, execution-bound witness may qualify or contest an applicable claim: `gap_witness` does not establish a defect on HEAD or refute `tests_passed`, and `quote_verified` does not prove applicability. `base_relation: "different_check_or_signature"` adds a `base_property_mismatch` disclosure without suppressing a verified HEAD `defect_witness`. Preserve the native `owner_decision: null`. |
 | `keelpin.compat@1` | Authenticated Keelpin `compare` or `delete-check` evidence for `dependency_compatible_for_scope`. Requires `tested_cases`, exact `lock` and `report` JSON bytes, and exact claim subject/snapshot/scope. See [Keelpin compatibility](#keelpin-compatibility). |
+| `keelpin.compat@2` | Only native `delete-check/2` for `workaround_removal_preserves_scope`; exact set, variants, support scope, activation policy, and original external plan bytes when declared. |
 | `riskweir.sequential@1` | Riskweir Enterprise evidence for `statistical_threshold_crossed_for_scope`, scoped to the pinned family, policy, lineage, and ledger head. See [Riskweir sequential evidence](#riskweir-sequential-evidence). |
 | `drift.challenge@1` | `{behavior, commit_id, reveal_id, beacon_id, round, committed_at_round, generator_id, generator_version, generator_digest, challenge_digest, ledger_head, attempts, failed_attempts, binding_verified, status}`. `behavior` is `dr2b:sha256:<64 lowercase hex>`; the other IDs and digests are plain SHA-256 except for the nonempty text fields `beacon_id`, `generator_id`, and `generator_version`. `round` is a safe integer ≥ 1; the other counts are safe integers ≥ 0. `binding_verified` is boolean. Native roles are `challenge`, `commit`, and `ledger`. |
 | `drift.tombstone@1` | `{authority_external, rollback_protected, checked_at, observed_window_start, observed_window_end, constraints_checked, inventory_epoch, list_epoch, min_list_epoch, must_cease_by_violations, must_not_reappear_violations, environment, list_head, target_snapshot, status}`. Authority and rollback fields are booleans; the three time fields are UTC. Check and epoch counts are safe integers ≥ 1, violation counts ≥ 0. `environment` is nonempty text, `list_head` is a SHA-256 digest, and `target_snapshot` is a snapshot digest. Quantifier is `single`, `tested_cases`, or `bounded`; native roles are `inventory`, `list`, and `verdict`. |
@@ -144,6 +146,27 @@ unique list of JCS strings for `[environment, property_id, base_version, candida
 version coordinates are `null`; these cannot stand in for the pinned versions of a completed
 check. Identity does not include outcomes, so a regression on the same matrix can refute a
 preservation claim. Pin only after reviewing the matrix independently of the outcome.
+
+`keelpin.compat@2` is reserved for native `keelpin.delete-check/2` with
+`keelpin.lock/1`. It binds exact `lock` and `report` bytes. A report that
+declares an external plan must also bind the original `plan` bytes; supply
+`--plan` to `ingest keelpin-evidence` alongside `--report` and `--lock`.
+There is no `/2` to `@1` conversion.
+
+For `workaround_removal_preserves_scope`, pin `keelpin.compat@2:sha256:<hex>`
+from `matrix_obligations`. The JCS question binds the snapshot/tree, lock,
+policy, canonical plan and coverage, control/activation requirements and
+execution protocol. Each coordinate contains its exact removal-set ID,
+environment, property, version, pair specification, oracle and input. The
+receipt ID, not the question ID, binds observed outcomes. `{A}` and `{B}`
+cannot satisfy `{A,B}`. One receipt projects one complete native report;
+cherry-picking successful sets does not produce an independent receipt.
+
+Any observed modification is contrary for its exact question, including on
+a partial run. Otherwise completion, conclusive coverage, variant bindings
+and requested activation must all support the check. Import is advisory.
+Review independently checks structural/native parity; it neither
+materializes the consumer tree nor replays fixtures and grants no authority.
 
 | Result | Claim effect for the exact matrix |
 |---|---|
@@ -189,11 +212,14 @@ no `allow` authorizes promotion, deploy, or release.
 
 ### Countergreen replay vocabulary
 
-Shared with native `countergreen.receipt/1` and DRIFT main:
+Shared with native `countergreen.witness/2` (`countergreen.replay@2`), frozen legacy `countergreen.replay@1`, and DRIFT main:
 
 - `completion_state`: `completed`, `partial`, `failed`, `safely_aborted`.
 - `replay_status`: `baseline_stable`, `variant_survives`, `candidate_passes`, `candidate_assert_fails`, `inconclusive`.
 - `semantic_status`: `gap_witness`, `defect_witness`, `behavioral_divergence`, `unresolved_policy`, `variant_already_caught`, `candidate_non_discriminating`, `invalid_oracle`, `inconclusive`.
+- `head_result` (`@2`): `pass`, `defect_observed`, `inconclusive`, `not_run`.
+- `base_relation` (`@2`): `pass_on_base`, `same_check_and_signature`, `different_check_or_signature`, `inventory_diverged`, `symbol_absent_on_base`, `base_runtime_error`, `not_run`.
+- `positive_control` (`@2`): `passed`, `failed`, `not_provided`.
 
 **DARKMATTER:** An applicable `failed` result refutes `drift.challenge:<behavior>`. Only `passed` with `binding_verified: true`, zero failed attempts, and a non-null execution digest supports that obligation. An unbound pass or a status of `aborted`, `beacon_unavailable`, `round_future`, `round_consumed`, `replay_detected`, `ledger_fork`, `generator_drift`, `authority_not_independent`, `reveal_invalid`, or `commit_invalid` is diagnostic (`challenge_not_established`). The receipt concerns only the fixed artifact in this challenge context. It neither manages a beacon nor establishes the absence of new regressions.
 
@@ -228,9 +254,33 @@ Inspect incoming events as well as a target's own dependencies. A trusted, appli
 
 | Predicate | Admission boundary |
 |---|---|
-| `tests_passed` | The required nonempty test run passed for the exact snapshot and pinned suite, environment, and execution context. |
-| `fix_verified_for_scope` | The specified fix checks passed for the required cases at the relevant snapshot and within the declared policy scope; disclose unverified surface. |
+| `tests_passed` | The required nonempty test run passed for the exact snapshot and pinned suite, environment, and execution context. Requires at least one constitutive test-execution proof (`ci.test_run@1` or `drift.gate@1`); `ci.obligation@1` is forbidden and accessory obligations (`build_provenance`, `security_scan`, `ci_workflow`) are never sufficient on their own. |
+| `fix_verified_for_scope` | The specified fix checks passed for the required cases at the relevant snapshot and within the declared policy scope; requires at least one constitutive fix/test proof (`ci.fix_check@1`, `ci.test_run@1`, or `drift.gate@1`); disclose unverified surface. |
 | `task_completed` | The owner-pinned task obligations are all discharged at the required scope, with the required independence. Neither narrative nor a waiver discharges an obligation. |
+
+### Profile quantifier capabilities
+
+Each profile has a hard ceiling on the quantifiers it can **positively** establish, enforced both before signing (`ingest`) and during adjudication and certificate verification (legacy over-claimed receipts remain authenticable and retain negative/refuting force, but never positively support a claim beyond profile capability):
+
+- `ci.test_run@1` (JUnit XML, `application/xml`): `single`, `tested_cases`.
+- `ci.test_run@1` (JSON, `application/json`): `single`, `tested_cases`, `bounded`.
+- `ci.test_run@2` (JUnit XML / JSON, opt-in via `--profile-version 2`): same quantifier ceiling as `ci.test_run@1`, with distinct logical counts (`collected`, `executed`, `passed`, `failed`, `skipped`, `flaky`, `unknown`), disjoint per-ID outcome sets (`collected_case_ids`, `passed_case_ids`, `skipped_case_ids`, `failed_case_ids`), structured `(classname, name)` attempts, and explicit policy controls (`required_collected_case_ids`, `required_passed_case_ids`, `min_distinct_executed`, `retry_policy: "forbid" | "allow_flaky_pass"`). Legacy `ci.test_run@1` receipts fail closed on those new per-case/distinct-execution obligations and on ambiguous JSON `case_ids` when tests were skipped.
+- `ci.fix_check@1`: `single`, `tested_cases`.
+- `ci.sarif@1`, `ci.gh_actions@1`, `ci.gh_attestation@1`, `drift.challenge@1`, `drift.tombstone@1`: `single`, `tested_cases`, `bounded`.
+- `drift.gate@1`: `single`, `tested_cases`, `bounded`, plus `universal` only when `scope_restricted` is not `true`.
+- `keelpin.compat@1` and `keelpin.compat@2`: `tested_cases` only. `riskweir.sequential@1`: `statistical` only.
+- `ingest --case` never inherits `quantifier` from `claim.json`: changing the question never alters the observed evidence scope.
+
+### Verified narrower alternatives, `first_gap`, clock provenance, and multi-horizons
+
+- **Verified alternatives (`verified_alternatives`):** When the original claim is not `allow`, Assertide re-evaluates strictly narrower comparable quantifier scopes in the same `(id, snapshot, domain, environment)` under the pinned policy, trust, and instant, preserving parent-claim `APPEAL` challenges, and keeps only undominated candidates that achieve `allow` and pass `check_verdict_certificate`. Budget exhaustion sets `alternatives_search_complete: false`. The original verdict remains separate.
+- **Concrete witness (`first_gap`):** Non-`allow` verdicts surface a descriptive `{code, summary, detail}` witness naming the first blocking gap (e.g., missing case IDs, build mismatch, observed vs required origins, contrary receipt ID).
+- **Clock & multi-horizons:** Every review reports `as_of` and `clock_mode` (`historical_replay` when defaulted to `claim.as_of`, `caller_pinned` on explicit `--as-of`). Alongside `stable_until` (verdict state), Assertide reports `claim_stable_until` (first change in verified statement), `resilience_stable_until` (first support/SPOF change), and `review_by` (earliest horizon and cause).
+
+### Opt-in prospective plans (`ci.execution_plan@1`) and attested replication
+
+- **Execution plan (`ci.execution_plan@1`):** Ingested via `assertide ingest execution-plan`, never discharges a test obligation on its own, and records `plan_anteriority_unanchored` when `anchor_ref` is null. Reports `plan_completeness` (`complete`, `complete_unanchored`, `incomplete`, or `not_provided`, including `missing_cases` and `missing_expected_groups`) separately from evidence sufficiency. Setting `require_execution_plan: true` in protected consumer policy requires an earlier authenticated plan bound via `ci.test_run@2` `plan_digest` with every `expected_cases` entry either reaching a terminal outcome or listed in `authorized_exclusions`, and every `expected_groups` entry matched by `execution_identity.group` on a bound `ci.test_run@2`.
+- **Attested replication (`independence_mode: "attested_replication"`):** Default remains `declared_roots` (zero drift). When `attested_replication` is enabled in policy, supporting receipts must carry attested `execution_identity` (`provider`, `repository`, `workflow_ref`, `run_id`, `attempt`, `group`); distinct origin labels pointing to the same physical run count as one replica, whereas distinct runs producing identical XML bytes count as distinct replicas. Optional `require_distinct_oracles: true` additionally requires distinct attested `oracle_id` values. Shared execution digests or shared `oracle_id` across distinct origins are always disclosed in `limitations`.
 
 ## Reproducibility pins
 

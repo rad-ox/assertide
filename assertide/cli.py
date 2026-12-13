@@ -11,10 +11,10 @@ _EXIT = {"allow": 0, "admissible": 0, "valid": 0, "ok": 0,
          "deny": 2, "refuted": 2, "quarantined": 2, "error": 3}
 _INGEST_CONTEXT = ("subject", "snapshot", "domain", "environment", "quantifier",
                    "issuer", "policy_digest", "observed_at", "origin")
-_INIT_PROFILES = ("ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1",
-                  "ci.gh_attestation@1", "drift.gate@1", "drift.challenge@1", "drift.tombstone@1",
-                  "countergreen.replay@1", "applicability.shift@1", "evidence.change@1",
-                  "keelpin.compat@1", "riskweir.sequential@1")
+_INIT_PROFILES = ("ci.test_run@1", "ci.test_run@2", "ci.execution_plan@1", "ci.fix_check@1", "ci.obligation@1",
+                  "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "drift.gate@1", "drift.challenge@1",
+                  "drift.tombstone@1", "countergreen.replay@1", "countergreen.replay@2", "applicability.shift@1", "evidence.change@1",
+                  "keelpin.compat@1", "keelpin.compat@2", "riskweir.sequential@1")
 _PROFILE_EXPORT_ADAPTERS = {"keelpin-evidence", "riskweir-evidence"}
 
 
@@ -125,6 +125,8 @@ def _sign_args(sign: argparse.ArgumentParser) -> None:
 def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     adapters = ingest.add_subparsers(dest="adapter", required=True)
     git_ci = adapters.add_parser("git-ci", help="ingest a CI test report", allow_abbrev=False)
+    execution_plan = adapters.add_parser("execution-plan", help="ingest a pre-execution test plan",
+                                         allow_abbrev=False)
     drift = adapters.add_parser("drift", help="ingest a native gate verdict", allow_abbrev=False)
     drift_evidence = adapters.add_parser("drift-evidence", help="import bare evidence envelopes from JSONL",
                                          allow_abbrev=False)
@@ -140,7 +142,7 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
         "gh-attestation", help="ingest a verified `gh attestation verify` build_provenance result",
         allow_abbrev=False,
     )
-    native_adapters = (git_ci, drift, countergreen, shift, sarif, gh_actions, gh_attestation)
+    native_adapters = (git_ci, execution_plan, drift, countergreen, shift, sarif, gh_actions, gh_attestation)
     for sub in (*native_adapters, drift_evidence, keelpin_evidence, riskweir_evidence):
         _format_flags(sub)
         sub.add_argument("--stage", action="store_true",
@@ -165,13 +167,13 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
             _path(sub, flag)
     _path(drift_evidence, "--case", help="name a dossier for artifact staging")
     _path(drift_evidence, "input")
-    for flag in ("input", "--case", "--report", "--lock", "--sig"):
+    for flag in ("input", "--case", "--report", "--lock", "--plan", "--sig"):
         _path(keelpin_evidence, flag)
     keelpin_evidence.add_argument("--principal", help="principal for the detached --sig")
     for flag in ("input", "--case", "--verdict", "--policy", "--ledger", "--checkpoint", "--sig"):
         _path(riskweir_evidence, flag)
     riskweir_evidence.add_argument("--principal", help="principal for the detached --sig")
-    for sub in (git_ci, sarif, gh_actions):
+    for sub in (git_ci, execution_plan, sarif, gh_actions):
         _path(sub, "input")
         sub.add_argument("--build-profile")
         sub.add_argument("--build-digest")
@@ -182,6 +184,16 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     git_ci.add_argument("--runner")
     git_ci.add_argument("--exit-code", type=int, help="override the inferred process exit code for JUnit")
     git_ci.add_argument("--record-case-ids", action="store_true")
+    git_ci.add_argument("--profile-version", type=int, choices=(1, 2), default=1,
+                        help="test-run profile version: 1 (ci.test_run@1, default) or 2 (ci.test_run@2)")
+    git_ci.add_argument("--plan-digest", help="optional sha256 digest binding ci.test_run@2 to a ci.execution_plan@1")
+    git_ci.add_argument("--exec-provider", help="attested CI provider for execution_identity (v2)")
+    git_ci.add_argument("--exec-repo", help="attested repository for execution_identity (v2)")
+    git_ci.add_argument("--exec-workflow", help="attested workflow ref for execution_identity (v2)")
+    git_ci.add_argument("--exec-run-id", help="attested workflow run ID for execution_identity (v2)")
+    git_ci.add_argument("--exec-attempt", type=int, help="attested run attempt (>=1) for execution_identity (v2)")
+    git_ci.add_argument("--exec-group", help="attested job/test group for execution_identity (v2)")
+    git_ci.add_argument("--oracle-id", help="optional oracle/dataset identifier for common-cause checks (v2)")
     _path(gh_actions, "--release-json")
     _path(gh_actions, "--release-tag-proof", metavar="PATH", help="local tag-peel JSON (requires --release-json)")
     _path(gh_attestation, "input", nargs="?", help="pre-captured `gh attestation verify --format json` file")
@@ -208,8 +220,10 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     _path(drift, "verdict")
     drift.add_argument("--contract")
     drift.add_argument("--case-name", help="select a case inside the native DRIFT verdict")
-    _path(countergreen, "--record", required=True)
-    _path(countergreen, "--receipt", required=True)
+    _path(countergreen, "--witness", help="path to countergreen.witness/2 JSON (exports countergreen.replay@2)")
+    _path(countergreen, "--dir", dest="bundle_dir", help="path to countergreen.witness/2 CAS bundle directory")
+    _path(countergreen, "--record")
+    _path(countergreen, "--receipt")
     _path(countergreen, "--blob")
     countergreen.add_argument("--verifier-cmd", action="append")
     _path(shift, "audit")
@@ -521,7 +535,7 @@ def _evaluate_bundle(args: argparse.Namespace) -> tuple[str, dict]:
         args.claim.read_bytes(), receipts, policy_bytes, trust,
         artifacts_dir=args.artifacts_dir, sigs_dir=args.sigs_dir, as_of=args.as_of,
         ledger=ledger, allow_runner_attested=args.allow_runner_attested, max_workers=args.max_workers)
-    if args.append:
+    if args.append and result["decision"] != "error":
         _append_evaluation(args.ledger, ledger, result, carriers)
     return result["decision"], result
 
@@ -1005,7 +1019,9 @@ def _resolve_ingest_case(args: argparse.Namespace) -> tuple[object, list[Path]]:
         return None, dossier_inputs
     if case is not None:
         claim_path, policy_path, trust_path = dossier_inputs
-        claim_names = ("subject", "snapshot", "domain", "environment", "quantifier", "observed_at")
+        # Never inherit quantifier from claim.json: the claim states the question,
+        # whereas the adapter establishes the observed evidence scope independently.
+        claim_names = ("subject", "snapshot", "domain", "environment", "observed_at")
         if any(getattr(args, name) is None for name in claim_names) and claim_path.is_file():
             claim = load_strict_json(claim_path.read_bytes())
             if not isinstance(claim, dict):
@@ -1015,10 +1031,13 @@ def _resolve_ingest_case(args: argparse.Namespace) -> tuple[object, list[Path]]:
             scope = subject.get("scope")
             scope = scope if isinstance(scope, dict) else {}
             inherited = dict(subject=subject.get("id"), snapshot=subject.get("snapshot"),
-                             observed_at=claim.get("as_of"), **{k: scope.get(k) for k in claim_names[2:5]})
+                             observed_at=claim.get("as_of"), domain=scope.get("domain"),
+                             environment=scope.get("environment"))
             for name, value in inherited.items():
                 if getattr(args, name) is None and isinstance(value, str):
                     setattr(args, name, value)
+        if args.quantifier is None:
+            args.quantifier = "tested_cases"
         if args.policy_digest is None and policy_path.is_file():
             args.policy_digest = sha256_bytes(policy_path.read_bytes())
         if args.trust is None and (trust_path.exists() or trust_path.is_symlink()):
@@ -1131,7 +1150,7 @@ def _ingest(args: argparse.Namespace) -> tuple[str, dict]:
     trust, dossier_inputs = _resolve_ingest_case(args)
     native = {name: path for name in ("input", "verdict", "record", "receipt", "blob", "audit", "release_json",
                                      "release_tag_proof",
-                                     "artifact", "report", "lock", "policy", "ledger", "checkpoint")
+                                     "artifact", "report", "lock", "plan", "policy", "ledger", "checkpoint")
               if (path := getattr(args, name, None)) is not None}
     artifact_files = _artifact_files(getattr(args, "artifact_file", None))
     native_paths = [*native.values(), *artifact_files.values()]
@@ -1239,7 +1258,7 @@ def _ingest_native(args: argparse.Namespace, trust: object, artifact_files: dict
     if args.adapter == "keelpin-evidence":
         from .adapters.keelpin import ingest_keelpin_evidence
 
-        return ingest_keelpin_evidence(args.input, report=args.report, lock=args.lock, signature=args.sig,
+        return ingest_keelpin_evidence(args.input, report=args.report, lock=args.lock, plan=args.plan, signature=args.sig,
                                        principal=args.principal, disabled=args.disable_adapter)
     if args.adapter == "riskweir-evidence":
         from .adapters.riskweir import ingest_riskweir_evidence
@@ -1255,19 +1274,40 @@ def _ingest_native(args: argparse.Namespace, trust: object, artifact_files: dict
         runner_attested=args.runner_attested, trust=trust,
         disabled=args.disable_adapter, sigs_dir=args.sigs_dir,
     )
-    if args.adapter in {"git-ci", "sarif", "gh-actions"}:
+    if args.adapter in {"git-ci", "execution-plan", "sarif", "gh-actions"}:
         for name in ("build_profile", "build_digest", "obligation"):
             if (value := getattr(args, name)) is not None:
                 options[name] = value
         if artifact_files:
             options["artifact_files"] = artifact_files
+    if args.adapter == "execution-plan":
+        from .adapters.execution_plan import ingest_execution_plan
+
+        return ingest_execution_plan(args.input, **options)
     if args.adapter == "git-ci":
         from .adapters.git_ci import ingest_git_ci
 
         if args.record_case_ids:
             options["record_case_ids"] = True
+        exec_fields = {
+            "provider": args.exec_provider, "repository": args.exec_repo,
+            "workflow_ref": args.exec_workflow, "run_id": args.exec_run_id,
+            "attempt": args.exec_attempt, "group": args.exec_group,
+        }
+        if any(v is not None for v in exec_fields.values()):
+            if not all(v is not None for v in exec_fields.values()):
+                raise ValueError(
+                    "execution_identity requires all of --exec-provider, --exec-repo, "
+                    "--exec-workflow, --exec-run-id, --exec-attempt, and --exec-group"
+                )
+            options["execution_identity"] = exec_fields
+        if args.plan_digest is not None:
+            options["plan_digest"] = args.plan_digest
+        if args.oracle_id is not None:
+            options["oracle_id"] = args.oracle_id
         return ingest_git_ci(args.input, format_kind=args.format, command=args.run_command,
-                             runner=args.runner, exit_code=args.exit_code, **options)
+                             runner=args.runner, exit_code=args.exit_code,
+                             profile_version=args.profile_version, **options)
     if args.adapter == "sarif":
         from .adapters.sarif import ingest_sarif
 
@@ -1303,8 +1343,21 @@ def _ingest_native(args: argparse.Namespace, trust: object, artifact_files: dict
 
         return ingest_shift_audit(args.audit, execution_digest=args.execution_digest,
                                   target_refs=args.target_ref, **options)
-    from .adapters.countergreen import ingest_countergreen_replay
+    from .adapters.countergreen import ingest_countergreen_replay, ingest_countergreen_witness
 
+    if args.witness is not None or args.bundle_dir is not None:
+        if args.record is not None or args.receipt is not None:
+            raise ValueError("cannot combine --witness/--dir with legacy --record/--receipt")
+        if args.witness is not None and args.bundle_dir is not None:
+            raise ValueError("supply either --witness or --dir, not both")
+        return ingest_countergreen_witness(
+            args.witness or (args.bundle_dir / "witness.json"),
+            blob_path=args.blob, bundle_dir=args.bundle_dir,
+            verifier_cmd=args.verifier_cmd, target_refs=args.target_ref,
+            execution_digest=args.execution_digest, **options,
+        )
+    if args.record is None or args.receipt is None:
+        raise ValueError("countergreen ingest requires --witness/--dir (v2) or both --record and --receipt (legacy v1)")
     return ingest_countergreen_replay(
         args.record, args.receipt, blob_path=args.blob, verifier_cmd=args.verifier_cmd,
         target_refs=args.target_ref, execution_digest=args.execution_digest, **options)
@@ -1626,6 +1679,12 @@ def _brief_card(result: dict) -> str:
     if result["stable_until"]:
         next_state = result["next_state"]
         stable = f"{result['stable_until']} -> {next_state['decision']}/{next_state['status']}"
+    review_by = result.get("review_by")
+    review_reason = result.get("review_by_reason")
+    if review_by and review_by != result["stable_until"]:
+        stable = f"{stable} | review_by: {review_by} ({review_reason})"
+    as_of = result.get("as_of") or result["verdict"]["observed_at"]
+    clock_tag = "replay" if result.get("clock_mode", "historical_replay") == "historical_replay" else "pinned"
     reasons = result["reasons"]
     if result["certificate_verified"] is False:
         reasons = [*reasons[:1], *result["certificate_errors"], *reasons[1:]]
@@ -1641,34 +1700,62 @@ def _brief_card(result: dict) -> str:
     else:
         next_check = "Check the target scope against this verdict before citing it."
 
+    verified_alts = result.get("verified_alternatives") or []
+    if state == "allow":
+        say_line = f"say [verified allow]: {_brief_clip(result['narrowed_claim'], 220)}"
+    elif verified_alts:
+        extra = f" (+{len(verified_alts) - 1} more)" if len(verified_alts) > 1 else ""
+        incomplete = " [search incomplete]" if not result.get("alternatives_search_complete", True) else ""
+        say_line = f"say [verified allow]: {_brief_clip(verified_alts[0]['sentence'], 190)}{extra}{incomplete}"
+    else:
+        say_line = "say: none admissible"
+
     lines = [
         f"ASSERTIDE · {state.upper()} ({result['status']} / {result['validity']})"
         f" | cert: {_certificate_label(result)} | auth: none",
-        f"verdict_id: {_safe(result['verdict_id'])} | stable_until: {stable}",
-        f"claim: {result['predicate']} on {_brief_clip(subject['id'], 52)}@{_short_id(subject['snapshot'])}"
-        f" ({_brief_clip(scope['domain'], 28)} / {_brief_clip(scope['environment'], 28)} / {scope['quantifier']})",
-        f"narrowed: {_brief_clip(result['narrowed_claim'], 260)}",
-        f"supports({len(supports)}): {_brief_items(supports, 68, _short_id)}"
-        f" | witness({len(result['independence_witness'])}) | spof: {spof}",
-        f"open: {_brief_items(result['open_obligations'], 112)} | reasons: {_brief_items(reasons, 160)}",
-        f"hygiene: advisory={len(result['advisory'])} quarantined={len(result['quarantined'])}"
-        f" re_review={_brief_items(result['re_review_required'], 80)}",
+        f"verdict_id: {_safe(result['verdict_id'])} | as_of: {as_of} ({clock_tag}) | stable_until: {stable}",
+        f"claim: {result['predicate']} on {_brief_clip(subject['id'], 44)}@{_short_id(subject['snapshot'])}"
+        f" ({_brief_clip(scope['domain'], 24)} / {_brief_clip(scope['environment'], 24)} / {scope['quantifier']})",
+        say_line,
     ]
-    if state != "allow" and result["undominated_alternatives"]:
-        lines.append(f"alternatives: {_brief_items(result['undominated_alternatives'], 118, _brief_alternative)}")
-    if result["limitations"]:
-        lines.append(f"limits: {_brief_items(result['limitations'], 105)}")
+    first_gap = result.get("first_gap")
+    if state != "allow" and isinstance(first_gap, dict) and first_gap.get("summary"):
+        lines.append(f"first_gap: {_brief_clip(first_gap['summary'], 150)}")
+    lines.extend([
+        f"supports({len(supports)}): {_brief_items(supports, 64, _short_id)}"
+        f" | witness({len(result['independence_witness'])}) | spof: {spof}",
+        f"open: {_brief_items(result['open_obligations'], 100)} | reasons: {_brief_items(reasons, 140)}",
+        f"hygiene: advisory={len(result['advisory'])} quarantined={len(result['quarantined'])}"
+        f" re_review={_brief_items(result['re_review_required'], 72)}",
+    ])
     next_line = f"next: {next_check}"
+
+    def _remaining_bytes(extra_prefix: str) -> int:
+        used = len("\n".join(lines).encode("utf-8")) + 1 + len(next_line.encode("utf-8")) + 1
+        return 1535 - used - len(extra_prefix.encode("utf-8")) - 1
+
+    if result["limitations"]:
+        prefix = "limits: "
+        budget = min(96, _remaining_bytes(prefix))
+        if budget >= 20:
+            lines.append(prefix + _brief_items(result["limitations"], budget))
+    if (undec_cycles := result.get("undecided_cycles")) and not (
+            isinstance(first_gap, dict) and first_gap.get("code") == "change_cycle_undecided"):
+        prefix = "undec_cycle: "
+        budget = min(120, _remaining_bytes(prefix))
+        if budget >= 24:
+            chain = " -> ".join(_short_id(rid) for rid in undec_cycles[0]["attack_chain"])
+            lines.append(prefix + _brief_clip(chain, budget))
     if state == "defer" and isinstance(result.get("defer_guidance"), dict):
-        options = result["defer_guidance"].get("options") or ()
+        options = [opt for opt in (result["defer_guidance"].get("options") or ())
+                   if opt.get("id") != "accept_advisory"]
         if options:
             prefix = "options: "
-            used = len("\n".join(lines).encode("utf-8")) + 1 + len(next_line.encode("utf-8")) + 1
-            budget = 1535 - used - len(prefix.encode("utf-8"))
+            budget = _remaining_bytes(prefix)
             if budget >= 24:
                 rendered = _brief_items(
-                    list(options), budget,
-                    lambda opt: f"{opt['id']} ({opt['label']})", item_limit=min(64, budget),
+                    options, budget,
+                    lambda opt: f"{opt['id']} ({opt['label']})", item_limit=min(60, budget),
                 )
                 lines.append(prefix + rendered)
     lines.append(next_line)
@@ -1695,27 +1782,74 @@ def _handoff_card(result: dict, *, markdown: bool, color: bool) -> None:
 
     state = result["decision"]
     status = f"{result['status']} / {result['validity']}"
+    as_of = result.get("as_of") or result["verdict"]["observed_at"]
+    clock_mode = result.get("clock_mode", "historical_replay")
+    verified_alts = result.get("verified_alternatives") or []
+    first_gap = result.get("first_gap")
+
+    if state == "allow":
+        verified_summary = result["narrowed_claim"]
+    elif verified_alts:
+        verified_summary = verified_alts[0]["sentence"] + (
+            f" (+{len(verified_alts) - 1} more)" if len(verified_alts) > 1 else ""
+        )
+    else:
+        verified_summary = "None admissible for a narrower comparable scope."
+
     if markdown:
-        print(f"**Decision: {state.upper()}** ({status})")
+        print(f"**Decision: {state.upper()}** ({status}) · `as_of: {literal(as_of)}` ({literal(clock_mode)})")
+        print(f"**Verified Statement:** {literal(verified_summary)}")
+        if state != "allow" and isinstance(first_gap, dict) and first_gap.get("summary"):
+            print(f"**First Gap:** {literal(first_gap['summary'])}")
+        print(f"**Verdict ID:** {literal(result['verdict_id'])} · **Certificate:** {literal(_certificate_label(result))} · `action_authority: none`")
+        if result.get("review_by"):
+            print(f"**Review By:** {literal(result['review_by'])} ({literal(result.get('review_by_reason') or 'change')})")
+        print("\n<details>\n<summary>Full epistemic dossier &amp; references</summary>\n")
     else:
         print(f"{_badge(state, color)}  {status}")
-    field("Verdict ID", result["verdict_id"])
-    field("Certificate", _certificate_label(result))
+        field("Verdict ID", result["verdict_id"])
+        field("Clock", f"{as_of} ({clock_mode})")
+        field("Certificate", _certificate_label(result))
+        field("Verified Statement", verified_summary)
+        if state != "allow" and isinstance(first_gap, dict) and first_gap.get("summary"):
+            field("First Gap", first_gap["summary"])
+
     if result["certificate_errors"]:
         section("Certificate Errors", result["certificate_errors"])
     section("Scoped Claim", [
         result["narrowed_claim"], jcs_bytes(result["verdict"]["subject"]).decode("utf-8"),
     ])
+    if verified_alts:
+        section("Verified Narrower Alternatives (Re-evaluated Allow)", [
+            f"{row['sentence']} — verdict_id: {row['verdict_id']}; supports: {len(row['supports'])}"
+            for row in verified_alts
+        ])
     section("Open Obligations", result["open_obligations"])
     section("Limitations & Waivers", result["limitations"])
     if result["assumptions"]:
         section("Assumptions", result["assumptions"])
     section("Reasons", result["reasons"])
+    if result.get("undecided_cycles"):
+        section("Undecided Appeal Cycles (UNDEC)", [
+            f"cycle_nodes: {', '.join(row['cycle_nodes'])} | attack_chain: {' -> '.join(row['attack_chain'])}"
+            for row in result["undecided_cycles"]
+        ])
+    horizon_lines = []
     if result["stable_until"]:
         next_state = result["next_state"]
-        reasons = ", ".join(next_state["reasons"])
-        field("Stability Horizon", f"stable_until: {result['stable_until']} → {next_state['decision']}"
-              + (f" ({reasons})" if reasons else ""))
+        reasons_txt = ", ".join(next_state["reasons"])
+        horizon_lines.append(
+            f"stable_until (verdict): {result['stable_until']} → {next_state['decision']}"
+            + (f" ({reasons_txt})" if reasons_txt else "")
+        )
+    if result.get("claim_stable_until") and result["claim_stable_until"] != result["stable_until"]:
+        horizon_lines.append(f"claim_stable_until (statement): {result['claim_stable_until']}")
+    if result.get("resilience_stable_until") and result["resilience_stable_until"] != result["stable_until"]:
+        r_change = result.get("resilience_next_change") or {}
+        tag = "SPOF onset" if r_change.get("spof_onset") else "support change"
+        horizon_lines.append(f"resilience_stable_until ({tag}): {result['resilience_stable_until']}")
+    if horizon_lines:
+        section("Stability Horizons", horizon_lines)
     if result["independence_witness"]:
         section("Independence Witness", result["independence_witness"])
     if result["core_receipts"]:
@@ -1724,7 +1858,7 @@ def _handoff_card(result: dict, *, markdown: bool, color: bool) -> None:
     if critical:
         section("Critical Cut-Set (SPOF)", critical)
     if state != "allow" and result["undominated_alternatives"]:
-        section("Undominated Scope Alternatives", [
+        section("Observed Coverage Alternatives (Unverified)", [
             f"{jcs_bytes(row['subject']).decode('utf-8')} — "
             f"covered: {', '.join(row['obligations']) or 'none'}; "
             f"open: {', '.join(row['open_obligations']) or 'none'}"
@@ -1740,9 +1874,13 @@ def _handoff_card(result: dict, *, markdown: bool, color: bool) -> None:
             for opt in guidance.get("options", ())
         ])
     section("External Decisions Needing Review", result["re_review_required"])
-    print()
-    print("`action_authority: none`" if markdown else "action_authority: none")
-    print(result["gate_separation"])
+    if markdown:
+        print("\n</details>\n")
+        print(result["gate_separation"])
+    else:
+        print()
+        print("action_authority: none")
+        print(result["gate_separation"])
 
 
 def _json(result: object) -> None:

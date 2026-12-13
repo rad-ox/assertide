@@ -135,11 +135,15 @@ class SprintABReleaseUX(unittest.TestCase):
         return self.run_command(code, sys.executable, "-I", "-B", "-X", "utf8", CLI, *args)
 
     def init_case(self, case, *, quantifier="tested_cases", obligations=(), policy=None,
-                  authenticate=True):
+                  authenticate=True, predicate=None):
         args = ["init", "--out", case, "--subject", "example-app", "--snapshot", SNAPSHOT,
                 "--domain", "release", "--environment", "ci", "--quantifier", quantifier,
                 "--as-of", AS_OF, "--issuer", "local-ci", "--origin", "origin:ci",
                 "--principal", "ci@example.invalid"]
+        if predicate is None and obligations and all(ob in RELEASE_PROFILES for ob in obligations):
+            predicate = "task_completed"
+        if predicate is not None:
+            args.extend(("--predicate", predicate))
         for obligation in obligations:
             args.extend(("--obligation", obligation))
         if authenticate:

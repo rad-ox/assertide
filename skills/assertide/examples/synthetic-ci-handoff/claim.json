@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "case_id": "synthetic-ledger-handoff",
+  "claim_id": "synthetic-ledger-test-run",
+  "predicate": "tests_passed",
+  "subject": {
+    "id": "synthetic-ledger",
+    "snapshot": "git:sha1:741c48cc382124d52816de2931b35262758893cb",
+    "scope": {
+      "domain": "ledger-unit",
+      "environment": "synthetic-ci-linux",
+      "quantifier": "tested_cases"
+    }
+  },
+  "as_of": "2026-12-07T12:15:00Z",
+  "narration": "In this synthetic handoff, the ledger unit suite passed for the pinned commit.",
+  "requested_authority": null
+}

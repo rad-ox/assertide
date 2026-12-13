@@ -1,0 +1,9 @@
+{
+  "synthetic": true,
+  "pinned_policy_digest": "sha256:e49d9a5d95f3c533b18cb475a9e76dcf9d914de8a2415e1f369ffb73cea22fcd",
+  "trusted_issuers": {
+    "ci.test_run@1": ["synthetic-ci-adapter"]
+  },
+  "trusted_origins": ["synthetic-ci-root"],
+  "authorized_change_actors": {}
+}

@@ -78,7 +78,13 @@ Assertide evaluates signed receipts against an owner-pinned policy along five di
 
 **Platforms:** Linux and macOS (POSIX + OpenSSH `ssh-keygen -Y`; native Windows fails closed).
 
-Install the CLI and Agent Skill links locally (or run `./scripts/assertide` without installing):
+Install the self-contained Agent Skill + Python 3.11+ stdlib CLI in one command:
+
+```sh
+npx skills add rad-ox/assertide
+```
+
+Or from a clone, link the CLI and Agent Skill locally (or run `./scripts/assertide` without installing):
 
 ```sh
 make install
@@ -143,11 +149,11 @@ assertide verify-ledger --ledger ledger.jsonl \
 
 | Source | Profiles | Key guarantee |
 |---|---|---|
-| Git / CI | `ci.test_run@1`, `ci.fix_check@1`, `ci.obligation@1` | Records passed case IDs; requires at least one passing test. |
+| Git / CI &amp; plans | `ci.test_run@1`, `ci.test_run@2`, `ci.execution_plan@1`, `ci.fix_check@1`, `ci.obligation@1` | Per-case census (`collected`/`executed`/`passed`), pre-execution plan completeness (`expected_cases`/`expected_groups`), and attested replication. |
 | SARIF 2.1.0 | `ci.sarif@1` | Checks per-run commit revision and fails on `executionSuccessful: false`. |
-| GitHub Actions | `ci.gh_actions@1` | Verifies top-level conclusion, jobs, and SHA-pinned release targets. |
-| Contract &amp; replay receipts | `drift.*@1`, `countergreen.replay@1` | Preserves non-escalation (`bound != verified`, `owner_decision: null`). |
-| Compatibility &amp; stats | `keelpin.compat@1`, `riskweir.sequential@1` | Binds verdicts strictly to tested matrices or preregistered statistical families. |
+| GitHub Actions &amp; attestations | `ci.gh_actions@1`, `ci.gh_attestation@1` | Verifies run conclusions, SHA-pinned releases, and externally verified `gh attestation verify` build provenance (never test/DRIFT proof). |
+| Contract &amp; replay receipts | `drift.*@1`, `countergreen.replay@1`, `countergreen.replay@2` | Preserves non-escalation (`bound != verified`, `owner_decision: null`). |
+| Compatibility &amp; stats | `keelpin.compat@1`, `keelpin.compat@2`, `riskweir.sequential@1` | Binds verdicts strictly to tested matrices, exact removal plans, or preregistered statistical families. |
 | Shift &amp; ledger | `applicability.shift@1`, `evidence.change@1`, `claim.verdict@1` | Owner-pinned shift threshold + hash-chained history (`action_authority: "none"`). |
 
 ### Exit Codes
@@ -163,12 +169,12 @@ assertide verify-ledger --ledger ledger.jsonl \
 
 ---
 
-## GitHub Action
+## Add to GitHub Actions (5 Lines)
 
-Run deterministic reviews in CI via [`.github/actions/assertide-review/action.yml`](.github/actions/assertide-review/action.yml) (`mode: shadow` by default; `mode: gate` opt-in):
+Run deterministic reviews in CI via [`action.yml`](action.yml) (or legacy [`.github/actions/assertide-review/action.yml`](.github/actions/assertide-review/action.yml), [workflow template](templates/workflows/assertide-review.yml); `mode: shadow` by default, `mode: gate` opt-in):
 
 ```yaml
-- uses: rad-ox/assertide/.github/actions/assertide-review@v0.1.2
+- uses: rad-ox/assertide@<release-sha>
   with:
     case-dir: path/to/dossier
     format: brief
@@ -185,7 +191,7 @@ make ci
 
 Runs the full offline unit suite (Python 3.11+ stdlib only), SVG checks, the 5-second demo, and secret scans. Assertide is an **initial public preview** verified locally on Python 3.11–3.14; prospective external shadow pilots remain open before `v1.0`.
 
-Documentation: [Agent Skill](SKILL.md) · [Protocol `evidence/1`](references/protocol-evidence-v1.md) · [Schema](schemas/evidence-v1.schema.json) · [Changelog](docs/CHANGELOG.md) · [Slice 1](docs/slice-1-conformance.md) · [Slice 2](docs/slice-2-adapters.md) · [Slice 3](docs/slice-3-halflife.md) · [Hardening](docs/hardening-deterministic-core.md) · [Primitives](docs/epistemic-primitives-block.md) · [Legacy fixture](examples/synthetic-ci-handoff/claim.json).
+Documentation: [Agent Skill](skills/assertide/SKILL.md) · [Protocol `evidence/1`](references/protocol-evidence-v1.md) · [Schema](schemas/evidence-v1.schema.json) · [Changelog](docs/CHANGELOG.md) · [Slice 1](docs/slice-1-conformance.md) · [Slice 2](docs/slice-2-adapters.md) · [Slice 3](docs/slice-3-halflife.md) · [Hardening](docs/hardening-deterministic-core.md) · [Primitives](docs/epistemic-primitives-block.md) · [Legacy fixture](examples/synthetic-ci-handoff/claim.json).
 
 ---
 

@@ -1,0 +1,8 @@
+{
+  "synthetic": true,
+  "predicate": "tests_passed",
+  "required_status": "established",
+  "required_obligations": ["ledger.test-suite"],
+  "min_independent_origins": 1,
+  "allow_scope_inclusion": false
+}

@@ -36,18 +36,65 @@ def run(args, work, expected=0):
     return result.stdout
 
 
-def write_junit(report):
-    cases = (
-        "empty_cart", "single_item", "multiple_items", "valid_coupon",
-        "expired_coupon", "coupon_floor", "tax_exempt", "tax_rounding",
-        "standard_shipping", "free_shipping", "missing_address", "currency_mismatch",
-    )
+def write_junit(report, *, cases=None, classname="checkout.FixtureTests"):
+    if cases is None:
+        cases = (
+            "empty_cart", "single_item", "multiple_items", "valid_coupon",
+            "expired_coupon", "coupon_floor", "tax_exempt", "tax_rounding",
+            "standard_shipping", "free_shipping", "missing_address", "currency_mismatch",
+        )
     suite = ET.Element("testsuite", name="checkout", tests=str(len(cases)), failures="0",
                        errors="0", skipped="0", time="0.120")
     for case in cases:
-        ET.SubElement(suite, "testcase", classname="checkout.FixtureTests",
-                      name=f"test_{case}", time="0.010")
+        ET.SubElement(suite, "testcase", classname=classname,
+                      name=case if case.startswith("test_") else f"test_{case}", time="0.010")
     ET.ElementTree(suite).write(report, encoding="utf-8", xml_declaration=True)
+
+
+def run_selective_ci_showcase(work, ssh_keygen):
+    """Two 12/12 green reports; only one ran Billing::test_refund."""
+    key = work / "selective-ed25519"
+    run([ssh_keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(key)], work)
+    common = (
+        "empty_cart", "single_item", "multiple_items", "valid_coupon",
+        "expired_coupon", "coupon_floor", "tax_exempt", "tax_rounding",
+        "standard_shipping", "free_shipping", "missing_address",
+    )
+    rows = []
+    for label, last_case, expected_code in (
+        ("Report A (no refund)", "cosmetic_banner", 1),
+        ("Report B (with refund)", "refund", 0),
+    ):
+        case_dir = work / ("sel-" + last_case)
+        run([
+            *CLI, "init", "--out", str(case_dir), "--subject", "billing", "--snapshot", SNAPSHOT,
+            "--domain", "billing", "--environment", "ci", "--quantifier", "tested_cases",
+            "--as-of", AS_OF, "--issuer", ISSUER, "--origin", ORIGIN,
+            "--pubkey", str(key.with_suffix(".pub")), "--principal", PRINCIPAL,
+            "--required-case-id", "suite_tests=Billing::test_refund",
+        ], work)
+        report = case_dir / "junit.xml"
+        write_junit(report, cases=(*common, last_case), classname="Billing")
+        run([
+            *CLI, "ingest", "git-ci", str(report), "--profile-version", "2",
+            "--case", str(case_dir), "--stage", "--exit-code", "0",
+            "--observed-at", OBSERVED, "--valid-until", UNTIL,
+            "--append-bundle", str(case_dir / "receipts.json"), "--allow-advisory", "--json",
+        ], work)
+        run([*CLI, "sign", "--case", str(case_dir), "--key", str(key)], work)
+        verdict = json.loads(run([*CLI, "review", "--case", str(case_dir), "--format", "json"], work, expected_code))
+        brief = run([*CLI, "review", "--case", str(case_dir), "--format", "brief"], work, expected_code)
+        if expected_code == 1:
+            gap = (verdict.get("first_gap") or {}).get("summary", "")
+            if "Billing::test_refund" not in gap or "Billing::test_refund" not in brief:
+                raise ValueError(f"selective-CI demo did not surface missing case ID: {brief}")
+            rows.append(f"  DEFER  {label:23}  12/12 green · {gap} · auth: none")
+        else:
+            if verdict["decision"] != "allow" or verdict["certificate_verified"] is not True:
+                raise ValueError(f"selective-CI demo expected allow: {verdict}")
+            rows.append(f"  ALLOW  {label:23}  12/12 green · Billing::test_refund passed · cert: verified · auth: none")
+    key.unlink()
+    return rows
 
 
 def prepare_case(work, ssh_keygen):
@@ -128,6 +175,7 @@ def main():
                        reasons=("missing_mandate", "authority_out_of_scope")),
                 review(work, receipt_id, label="Exact scoped claim", scope=SCOPE),
             ]
+            selective_rows = run_selective_ci_showcase(work, ssh_keygen)
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         print(f"Demo failed: {exc}", file=sys.stderr)
         return 1
@@ -135,6 +183,8 @@ def main():
     print(f"  Synthetic CI: 12/12 passed · fixture / tested_cases · {receipt_id[:19]}…")
     print("\n".join(summaries))
     print("  Verified conclusion stays within fixture / tested_cases.")
+    print("ASSERTIDE  /  SELECTIVE CI: SAME 12/12 TOTALS, ONLY ONE RAN REFUND")
+    print("\n".join(selective_rows))
     return 0
 
 

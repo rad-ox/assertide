@@ -190,6 +190,16 @@ class ActionAndPackagingTests(unittest.TestCase):
             self.assertEqual(proc2.returncode, 0, (proc2.stdout, proc2.stderr))
             self.assertNotIn(b"Traceback", proc2.stderr)
 
+            # clock=now pins current UTC (caller_pinned) without altering single-invocation contract.
+            env_now = dict(base_env, CLOCK="now", WRITE_SUMMARY="false")
+            proc3 = subprocess.run(
+                [bash, "--noprofile", "--norc", "-e", "-o", "pipefail"],
+                input=script.encode("utf-8"), env=env_now, capture_output=True, timeout=30, check=False,
+            )
+            self.assertEqual(proc3.returncode, 0, (proc3.stdout, proc3.stderr))
+            self.assertIn(b"(pinned)", proc3.stdout)
+            self.assertEqual(len(count_file.read_text(encoding="utf-8").splitlines()), 3)
+
     def test_github_action_caps_oversized_step_summary(self):
         bash = shutil.which("bash")
         self.assertIsNotNone(bash)

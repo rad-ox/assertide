@@ -18,7 +18,7 @@ from assertide.trust import load_trust_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "evals/vectors/slice2_composite"
-CG_VERIFY = Path("/home/luradkiewi/work/repos/countergreen/verifier/cg_verify.py")
+CG_VERIFY = ROOT.parent / "countergreen" / "verifier" / "cg_verify.py"
 HEAD = "git:sha1:" + "a" * 40
 PREV = "git:sha1:" + "b" * 40
 OBSERVED = "2031-02-03T10:00:00Z"
@@ -379,15 +379,16 @@ class Slice2Adapters(unittest.TestCase):
         self.assertEqual(source["policy_sha256"],
                          digest((self.artifacts / "cg-policy.txt").read_bytes()).removeprefix("sha256:"))
         self.assertEqual(report["preserved"], {key: source[key] for key in
-                         ("owner_decision", "oracle", "sandbox", "attribution")} |
-                         {"native_policy_sha256": source["policy_sha256"]})
+                         ("owner_decision", "oracle", "sandbox", "attribution", "attribution_evidence",
+                          "rules_version")} |
+                         {"native_policy_sha256": source["policy_sha256"], "receipt_schema": "countergreen.receipt/2"})
         self.assertIsNone(report["preserved"]["owner_decision"])
         body = carrier["body"]
         self.assertEqual(body["profile"], "countergreen.replay@1")
         self.assertEqual(body["subject"]["snapshot"], head)
         self.assertEqual(body["result"], {
             "base": "git:sha1:" + read_json(record)["revs"]["base"],
-            "replay_status": "variant_survives" if status == "gap_witness" else "inconclusive",
+            "replay_status": "candidate_assert_fails" if status == "gap_witness" else "inconclusive",
             "semantic_status": status, "completion_state": completion,
         })
 
@@ -399,18 +400,108 @@ class Slice2Adapters(unittest.TestCase):
             with self.subTest(case=case, verifier="standalone stub"):
                 report = self.signed("cg", self.cg_args(case), snapshot=head)
                 self.assert_cg_pair(report, case, head, status, completion)
-            if CG_VERIFY.is_file():
-                with self.subTest(case=case, verifier="native"):
-                    record, receipt, blob = self.native_pair(case)
-                    run = self.run_checked(0, "python3", CG_VERIFY, "--record", record, "--receipt", receipt,
-                                           "--blob", blob, "--json")
-                    native = json.loads(run.stdout)
-                    self.assertIs(native["ok"], True)
-                    self.assertEqual(native["re_derived"]["record"], {
-                        "witness_class": status, "completion_state": completion})
-                    report = self.signed("cg", self.cg_args(case, verifier=CG_VERIFY), snapshot=head)
-                    self.assert_cg_pair(report, case, head, status, completion)
         self.assertEqual(tree_bytes(self.artifacts), before)
+
+    def test_countergreen_witness_v2_replay_v2_with_native_verifier_and_conflict(self):
+        # Allow countergreen.replay@2 on slice2-cg issuer for this test.
+        cg_issuer = self.config["issuers"]["slice2-cg"]
+        cg_issuer["allowed_profiles"] = sorted(set(cg_issuer["allowed_profiles"]) | {"countergreen.replay@2"})
+        self.save_trust()
+        blob = self.artifacts / "cg-oracle-spec.md"
+        blob_bytes = blob.read_bytes()
+        quote = blob_bytes.decode("utf-8").splitlines()[0]
+        base_sha = PREV.removeprefix("git:sha1:")
+        head_sha = HEAD.removeprefix("git:sha1:")
+        eff = {
+            "adapter": "pytest_junit", "allow_candidate_paths": [], "expect_failure": "ZERO_BUG",
+            "max_output_bytes": 16384, "network_denied": True, "repeats": 1,
+            "require_base_attribution": False, "require_combined": False,
+            "sandbox_backend": "bwrap", "sandbox_profile": "hermetic",
+            "skip_base_candidate": False, "strict_witness": True,
+            "timeout_ms": 5000, "whitespace_policy": "verbatim",
+        }
+        import runpy
+        cg_mod = runpy.run_path(str(CG_VERIFY)) if CG_VERIFY.is_file() else None
+        if cg_mod is None:
+            self.skipTest("sibling countergreen/verifier/cg_verify.py unavailable")
+        pol_sha = hashlib.sha256(cg_mod["canonical_json"](eff).encode("utf-8")).hexdigest()
+        sb = {"profile": "hermetic", "backend": "bwrap", "network_denied": True, "cleanup_verified": True}
+        def _ph(outcome, ids, fc=()):
+            return {
+                "adapter": "pytest_junit", "cached_observation": False, "sandbox": sb,
+                "module_provenance": [],
+                "attempts": [{
+                    "exit_code": 0 if outcome == "PASS" else 1,
+                    "timed_out": False, "signaled": False, "duration_ms": 12.0,
+                    "outcome": outcome, "executed_ids": list(ids), "skipped_ids": [],
+                    "failed_checks": list(fc), "error_detail": "",
+                }],
+            }
+        witness = {
+            "schema": "countergreen.witness/2", "rules_version": "2",
+            "owner_decision": None, "semantic_fingerprint": "0" * 64, "disposition": "ephemeral",
+            "subject": {
+                "base_rev": base_sha, "head_rev": head_sha, "base_tree_sha": None, "head_tree_sha": None,
+                "from_working_tree": False, "test_cmd": ["pytest"],
+                "candidate": {"cmd": ["pytest", "test_cand.py"], "patch_sha256": None,
+                              "summary": "checks zero discount", "touched_paths": [], "control_test_ids": ["ctrl_ok"]},
+                "variant": {"present": False, "patch_sha256": None, "summary": None, "touched_paths": []},
+                "combined_cmd": None,
+            },
+            "policy": {"profile_name": None, "source_sha256": None, "policy_sha256": pol_sha, "effective": eff},
+            "oracle": {
+                "kind": "spec", "ref": "cg-oracle-spec.md:1", "blob_rev": base_sha,
+                "blob_path": "cg-oracle-spec.md", "blob_sha256": hashlib.sha256(blob_bytes).hexdigest(),
+                "quote": quote, "quote_verified": True, "whitespace_policy": "verbatim",
+                "selected_span": {"byte_start": 0, "byte_end": len(quote.encode("utf-8")),
+                                  "line_start": 1, "line_end": 1},
+                "source_relation": "unchanged_blob", "policy_question": None,
+            },
+            "phases": {
+                "suite_on_head": _ph("PASS", ("t1",)),
+                "candidate_on_head": _ph("ASSERT_FAIL", ("ctrl_ok", "c1"),
+                                         [{"test_id": "c1", "kind": "assertion", "signature": "AssertionError: ZERO_BUG"}]),
+                "suite_on_variant": None, "candidate_on_variant": None,
+                "combined_on_head": None, "combined_on_variant": None,
+                "candidate_on_base": _ph("ASSERT_FAIL", ("ctrl_ok", "c1"),
+                                         [{"test_id": "c1", "kind": "assertion", "signature": "AssertionError: ROUND_BUG"}]),
+            },
+            "conclusion": {"sandbox": sb, "errors": []}, "attachments": [],
+        }
+        witness["conclusion"] = {**cg_mod["derive_witness_v2"](witness, []), "sandbox": sb, "errors": []}
+        witness["semantic_fingerprint"] = cg_mod["witness_semantic_fingerprint"](witness)
+        wpath = write_json(self.artifacts / "cg-witness-v2.json", witness)
+        ci = self.ci_receipt()
+        case = self.case("task_completed", (SUITE,))
+        args = ["--witness", wpath, "--blob", blob,
+                "--verifier-cmd", "python3", "--verifier-cmd", CG_VERIFY,
+                "--target-ref", ci["id"]]
+        report = self.signed("cg", args, snapshot=HEAD)
+        carrier, = report["receipts"]
+        self.assertIs(report["verifier_checked"], True)
+        self.assertIs(report["verifier_ok"], True)
+        self.assertEqual(carrier["body"]["profile"], "countergreen.replay@2")
+        self.assertEqual(carrier["body"]["native"], [{
+            "role": "witness", "media_type": "application/json", "digest": digest(wpath.read_bytes()),
+        }])
+        self.assertEqual(carrier["body"]["result"], {
+            "base": PREV, "replay_status": "candidate_assert_fails", "semantic_status": "defect_witness",
+            "head_result": "defect_observed", "base_relation": "different_check_or_signature",
+            "positive_control": "passed", "completion_state": "completed",
+        })
+        self.assertIsNone(report["preserved"]["owner_decision"])
+        self.assertIn(
+            "base_property_mismatch: base failed on a different property; attribution remains unknown",
+            carrier["body"]["limitations"],
+        )
+        verdict = self.evaluate(1, case, [ci, carrier])
+        self.assert_verdict(verdict, "defer", "contested", supports=[ci["id"]],
+                            reason="countergreen_defect_witness_conflict")
+
+        # Non-null owner_decision fails closed.
+        bad_w = write_json(self.artifacts / "cg-witness-bad.json", witness | {"owner_decision": "approved"})
+        err = self.ingest(3, "cg", ["--witness", bad_w, "--blob", blob, "--append-ledger", self.ledger])
+        self.assertIn("owner_decision_not_null", err["error"])
 
     def test_countergreen_quarantine_on_tamper_verifier_failure_and_head_mismatch(self):
         record, _, blob = self.native_pair()
@@ -481,6 +572,94 @@ class Slice2Adapters(unittest.TestCase):
         self.assertIs(report["verifier_ok"], True)
         self.assertIn("missing_native_policy_pin", report["reasons"])
         self.assertIsNone(report["receipts"][0]["signature_b64"])
+
+    def test_countergreen_receipt_v2_ingestion_and_head_defect_conflict(self):
+        # Build a valid countergreen.record/1 + countergreen.receipt/2 pair with
+        # property-aware attribution (base_matches_property=False, attribution="unknown").
+        blob = self.artifacts / "cg-oracle-spec.md"
+        blob_bytes = blob.read_bytes()
+        base_sha = PREV.removeprefix("git:sha1:")
+        head_sha = HEAD.removeprefix("git:sha1:")
+        policy_sha = digest((self.artifacts / "cg-policy.txt").read_bytes()).removeprefix("sha256:")
+        run_pass = {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": True,
+                    "exit_codes": [0], "duration_ms": [1], "output_tail": ""}
+        run_fail = {"total": 1, "passed": 0, "failed": 1, "timed_out": 0, "consistent": True,
+                    "exit_codes": [1], "duration_ms": [1], "output_tail": ""}
+        record = write_json(self.artifacts / "cg-record-v2.json", {
+            "schema": "countergreen.record/1", "record_kind": "witness_replay",
+            "completion_state": "completed", "owner_decision": None, "disposition": "ephemeral", "errors": [],
+            "revs": {"base": base_sha, "head": head_sha},
+            "variant": {"present": False, "patch_sha256": None, "summary": None, "touched_paths": []},
+            "test_cmd": ["pytest", "-q"],
+            "candidate": {"cmd": ["pytest", "-q", "tests/test_candidate.py"], "patch_sha256": None,
+                          "summary": "Check ZERO_BUG on HEAD", "touched_paths": ["tests/test_candidate.py"]},
+            "expected_source": {"kind": "spec", "ref": "cg-oracle-spec.md",
+                                "quote": blob_bytes.decode("utf-8").splitlines()[0], "quote_verified": True},
+            "repeats": 1,
+            "runs": {"suite_on_head": run_pass, "suite_on_variant": None,
+                     "candidate_on_head": run_fail, "candidate_on_variant": None},
+            "witness_class": "defect_witness", "reason": "candidate assertion failed on HEAD",
+            "policy_question": None,
+        })
+        p_suite = {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": True,
+                   "exit_codes": [0], "adapter": "pytest_junit", "outcome": "PASS",
+                   "test_ids": ["t1"], "executed_test_ids": ["t1"], "skipped_test_ids": ["t_skip"],
+                   "failed_test_ids": [], "attempt_inventories_stable": True, "failure_signature": ""}
+        p_head = {"total": 1, "passed": 0, "failed": 1, "timed_out": 0, "consistent": True,
+                  "exit_codes": [1], "adapter": "pytest_junit", "outcome": "ASSERT_FAIL",
+                  "test_ids": ["c1"], "executed_test_ids": ["c1"], "skipped_test_ids": [],
+                  "failed_test_ids": ["c1"], "attempt_inventories_stable": True,
+                  "failure_signature": "AssertionError: ZERO_BUG"}
+        p_base = dict(p_head, failure_signature="AssertionError: ROUND_BUG")
+        attr_ev = {"expect_failure": "ZERO_BUG", "base_matches_property": False,
+                   "head_failed_test_ids": ["c1"], "base_failed_test_ids": ["c1"]}
+        receipt = write_json(self.artifacts / "cg-receipt-v2.json", {
+            "schema": "countergreen.receipt/2", "record_sha256": digest(record.read_bytes()).removeprefix("sha256:"),
+            "policy_sha256": policy_sha, "rules_version": "2", "owner_decision": None,
+            "replay_status": "candidate_assert_fails", "semantic_status": "defect_witness",
+            "attribution": "unknown", "attribution_evidence": attr_ev,
+            "completion_state": "completed", "reason": "candidate assertion failed on HEAD",
+            "oracle": {"kind": "spec", "ref": "cg-oracle-spec.md", "blob_rev": base_sha,
+                       "blob_path": "cg-oracle-spec.md",
+                       "blob_sha256": digest(blob_bytes).removeprefix("sha256:"),
+                       "quote": blob_bytes.decode("utf-8").splitlines()[0], "quote_verified": True,
+                       "whitespace_policy": "verbatim", "source_modified_by_head": False},
+            "module_provenance": [],
+            "phases": {"suite_on_head": p_suite, "suite_on_variant": None,
+                       "candidate_on_head": p_head, "candidate_on_variant": None,
+                       "combined_on_head": None, "combined_on_variant": None,
+                       "candidate_on_base": p_base},
+            "sandbox": {"profile": "hermetic", "backend": "bwrap",
+                        "network_denied": True, "cleanup_verified": True},
+            "errors": [],
+        })
+        verifiers = [("stub", self.stub)]
+        ci = self.ci_receipt()
+        case = self.case("task_completed", (SUITE,))
+        for label, verifier in verifiers:
+            with self.subTest(verifier=label):
+                args = ["--record", record, "--receipt", receipt, "--blob", blob,
+                        "--verifier-cmd", "python3", "--verifier-cmd", verifier,
+                        "--target-ref", ci["id"]]
+                report = self.signed("cg", args, snapshot=HEAD)
+                carrier, = report["receipts"]
+                self.assertEqual(carrier["body"]["profile"], "countergreen.replay@1")
+                self.assertEqual(carrier["body"]["result"], {
+                    "base": PREV, "replay_status": "candidate_assert_fails",
+                    "semantic_status": "defect_witness", "completion_state": "completed",
+                })
+                self.assertEqual(report["preserved"]["receipt_schema"], "countergreen.receipt/2")
+                self.assertEqual(report["preserved"]["rules_version"], "2")
+                self.assertEqual(report["preserved"]["attribution_evidence"], attr_ev)
+                self.assertIn(
+                    "base_property_mismatch: base failed on a different property; attribution remains unknown",
+                    carrier["body"]["limitations"],
+                )
+                self.assertTrue(any(note.startswith("attribution_evidence: ")
+                                    for note in carrier["body"]["assumptions"]))
+                verdict = self.evaluate(1, case, [ci, carrier])
+                self.assert_verdict(verdict, "defer", "contested", supports=[ci["id"]],
+                                    reason="countergreen_defect_witness_conflict")
 
     def test_countergreen_non_null_owner_decision_is_rejected(self):
         for path in self.native_pair()[:2]:

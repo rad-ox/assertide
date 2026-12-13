@@ -1,0 +1,47 @@
+[
+  {
+    "id": "sha256:3dd024d91b8953874be4e1be8cc5be4bb63f1bd8beb7b3c9657a901c3fa82ad4",
+    "body": {
+      "schema": "evidence/1",
+      "profile": "ci.test_run@1",
+      "issuer": "synthetic-ci-adapter",
+      "subject": {
+        "id": "synthetic-ledger",
+        "snapshot": "git:sha1:741c48cc382124d52816de2931b35262758893cb",
+        "scope": {
+          "domain": "ledger-unit",
+          "environment": "synthetic-ci-linux",
+          "quantifier": "tested_cases"
+        }
+      },
+      "context": {
+        "policy": "sha256:e49d9a5d95f3c533b18cb475a9e76dcf9d914de8a2415e1f369ffb73cea22fcd",
+        "execution": "sha256:009aef4c59ba4ba8295aca4b3f3e2a3917c8fbe6d2ecdc77f403a8d87a2b1631"
+      },
+      "observed_at": "2026-12-07T12:10:00Z",
+      "valid_until": "2026-12-08T12:10:00Z",
+      "origins": ["synthetic-ci-root"],
+      "deps": [],
+      "native": [
+        {
+          "role": "report",
+          "media_type": "application/json",
+          "digest": "sha256:009aef4c59ba4ba8295aca4b3f3e2a3917c8fbe6d2ecdc77f403a8d87a2b1631"
+        }
+      ],
+      "result": {
+        "obligation": "ledger.test-suite",
+        "exit_code": 0,
+        "collected": 2,
+        "passed": 2,
+        "failed": 0,
+        "outcome": "pass"
+      },
+      "assumptions": [],
+      "limitations": ["Synthetic data only; the report also serves as the execution manifest."]
+    },
+    "artifact_paths": {
+      "report": "artifacts/pytest-report.json"
+    }
+  }
+]

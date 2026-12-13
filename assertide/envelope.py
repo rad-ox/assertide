@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from .jcs import JCSError, MAX_SAFE_INT, SHA256_PATTERN, evidence_id
-from .keelpin import PROFILE as KEELPIN_PROFILE, valid_body as _valid_keelpin_body
+from .keelpin import PROFILES as KEELPIN_PROFILES, valid_body as _valid_keelpin_body
 from .riskweir import PROFILE as RISKWEIR_PROFILE, valid_body as _valid_riskweir_body
 
 
@@ -23,21 +23,26 @@ _QUANTIFIER_COVERAGE = {
     "statistical": frozenset({"statistical"}),
 }
 ALLOWED_RELS = frozenset({"derived_from", "supports", "qualifies", "contradicts", "revokes", "supersedes"})
+COUNTERGREEN_V1_PROFILE = "countergreen.replay@1"
+COUNTERGREEN_V2_PROFILE = "countergreen.replay@2"
+COUNTERGREEN_PROFILES = frozenset({COUNTERGREEN_V1_PROFILE, COUNTERGREEN_V2_PROFILE})
 CHALLENGE_PROFILE = "drift.challenge@1"
 TOMBSTONE_PROFILE = "drift.tombstone@1"
 SHIFT_PROFILE = "applicability.shift@1"
 SARIF_PROFILE = "ci.sarif@1"
 GH_ACTIONS_PROFILE = "ci.gh_actions@1"
 GH_ATTESTATION_PROFILE = "ci.gh_attestation@1"
+TEST_RUN_V2_PROFILE = "ci.test_run@2"
+EXECUTION_PLAN_PROFILE = "ci.execution_plan@1"
 SHIFT_COVERAGE_LIMITATION = "covered_share is population monitoring coverage, not probability of correctness"
 EXECUTIVE_PROFILES = frozenset({
-    "ci.test_run@1", "ci.fix_check@1", "drift.gate@1", SHIFT_PROFILE, SARIF_PROFILE,
+    "ci.test_run@1", TEST_RUN_V2_PROFILE, "ci.fix_check@1", "drift.gate@1", SHIFT_PROFILE, SARIF_PROFILE,
     GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE,
 })
 KNOWN_PROFILES = EXECUTIVE_PROFILES | frozenset({
-    "ci.obligation@1", "evidence.change@1", "claim.verdict@1",
-    "countergreen.replay@1", CHALLENGE_PROFILE, TOMBSTONE_PROFILE, KEELPIN_PROFILE, RISKWEIR_PROFILE,
-})
+    "ci.obligation@1", EXECUTION_PLAN_PROFILE, "evidence.change@1", "claim.verdict@1",
+    CHALLENGE_PROFILE, TOMBSTONE_PROFILE, RISKWEIR_PROFILE,
+}) | COUNTERGREEN_PROFILES | KEELPIN_PROFILES
 CLAIM_KINDS = frozenset({"observed", "reported", "inferred", "assumed", "hypothesis", "normative", "predictive", "unknown"})
 VERDICT_STATUSES = frozenset({"established", "supported", "partial", "unresolved", "contested", "refuted"})
 VERDICT_VALIDITIES = frozenset({"current", "stale"})
@@ -81,6 +86,12 @@ _CG_SEMANTIC = frozenset({
     "gap_witness", "defect_witness", "behavioral_divergence", "unresolved_policy",
     "variant_already_caught", "candidate_non_discriminating", "invalid_oracle", "inconclusive",
 })
+_CG_HEAD_RESULT = frozenset({"pass", "defect_observed", "inconclusive", "not_run"})
+_CG_BASE_RELATION = frozenset({
+    "pass_on_base", "same_check_and_signature", "different_check_or_signature",
+    "inventory_diverged", "symbol_absent_on_base", "base_runtime_error", "not_run",
+})
+_CG_POSITIVE_CONTROL = frozenset({"passed", "failed", "not_provided"})
 _CHALLENGE_DIGESTS = frozenset({
     "commit_id", "reveal_id", "generator_digest", "challenge_digest", "ledger_head",
 })
@@ -232,12 +243,14 @@ def _valid_release_tag_binding(body: dict[str, Any], roles: set[str]) -> bool:
 def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
     profile, result = body["profile"], body["result"]
     execution = body["context"]["execution"]
-    if profile == KEELPIN_PROFILE:
+    if profile in KEELPIN_PROFILES:
         return _valid_keelpin_body(body)
     if profile == RISKWEIR_PROFILE:
         return _valid_riskweir_body(body)
-    if (profile in {"countergreen.replay@1", CHALLENGE_PROFILE, TOMBSTONE_PROFILE}
+    if (profile in {COUNTERGREEN_V1_PROFILE, CHALLENGE_PROFILE, TOMBSTONE_PROFILE}
             and execution is not None and not _matches(_SHA256, execution)):
+        return False
+    if profile == COUNTERGREEN_V2_PROFILE and not _matches(_SHA256, execution):
         return False
     if profile == "ci.test_run@1":
         return (_build_result(result, {"obligation", "exit_code", "collected", "passed", "failed", "outcome"},
@@ -246,6 +259,83 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
                 and all(_count(result[key]) for key in ("collected", "passed", "failed"))
                 and _member(result["outcome"], {"pass", "fail", "empty", "partial"})
                 and ("case_ids" not in result or (_strings(result["case_ids"]) and _ordered(result["case_ids"]))))
+    if profile == TEST_RUN_V2_PROFILE:
+        req = {
+            "obligation", "exit_code", "collected", "executed", "passed", "failed",
+            "skipped", "flaky", "unknown", "outcome",
+            "collected_case_ids", "passed_case_ids", "skipped_case_ids", "failed_case_ids", "attempts",
+        }
+        if not _build_result(result, req, _BUILD_OPTIONAL | {"plan_digest", "execution_identity", "oracle_id"}):
+            return False
+        if "plan_digest" in result and not _matches(_SHA256, result["plan_digest"]):
+            return False
+        if "oracle_id" in result and not _text(result["oracle_id"]):
+            return False
+        if "execution_identity" in result:
+            eid = result["execution_identity"]
+            if not (_closed(eid, {"provider", "repository", "workflow_ref", "run_id", "attempt", "group"})
+                    and all(_text(eid[k]) for k in ("provider", "repository", "workflow_ref", "run_id", "group"))
+                    and _count(eid["attempt"]) and eid["attempt"] >= 1):
+                return False
+        count_keys = ("collected", "executed", "passed", "failed", "skipped", "flaky", "unknown")
+        if not (_text(result["obligation"]) and _integer(result["exit_code"])
+                and all(_count(result[k]) for k in count_keys)
+                and _member(result["outcome"], {"pass", "fail", "empty", "partial"})):
+            return False
+        collected, executed = result["collected"], result["executed"]
+        passed, failed = result["passed"], result["failed"]
+        skipped, flaky, unknown = result["skipped"], result["flaky"], result["unknown"]
+        if not (passed + failed + skipped + flaky + unknown == collected
+                and passed + failed + flaky <= executed <= collected - skipped):
+            return False
+        id_keys = ("collected_case_ids", "passed_case_ids", "skipped_case_ids", "failed_case_ids")
+        if not all(_strings(result[k]) and _ordered(result[k]) for k in id_keys):
+            return False
+        c_set = set(result["collected_case_ids"])
+        p_set, s_set, f_set = (set(result[k]) for k in id_keys[1:])
+        if not (len(p_set) <= passed and len(s_set) <= skipped and len(f_set) <= failed
+                and p_set <= c_set and s_set <= c_set and f_set <= c_set
+                and p_set.isdisjoint(s_set) and p_set.isdisjoint(f_set) and s_set.isdisjoint(f_set)):
+            return False
+        attempts = result["attempts"]
+        if not isinstance(attempts, list):
+            return False
+        seen_attempts: list[tuple[bool, str, str, int]] = []
+        for item in attempts:
+            if not (_closed(item, {"classname", "name", "index", "outcome"})
+                    and (item["classname"] is None or _text(item["classname"]))
+                    and _text(item["name"])
+                    and _count(item["index"]) and item["index"] >= 1
+                    and _member(item["outcome"], {"passed", "failed", "skipped", "flaky", "unknown"})):
+                return False
+            seen_attempts.append((item["classname"] is not None, item["classname"] or "",
+                                  item["name"], item["index"]))
+        if not _ordered(seen_attempts):
+            return False
+        expected_outcome = ("fail" if (result["exit_code"] != 0 or failed > 0)
+                            else "empty" if collected == 0
+                            else "partial" if (skipped > 0 or flaky > 0 or unknown > 0)
+                            else "pass")
+        return result["outcome"] == expected_outcome
+    if profile == EXECUTION_PLAN_PROFILE:
+        req = {"plan_id", "obligation", "expected_groups", "expected_cases", "authorized_exclusions", "anchor_ref"}
+        if not (_build_result(result, req)
+                and _text(result["plan_id"]) and _text(result["obligation"])
+                and _strings(result["expected_groups"]) and _ordered(result["expected_groups"])
+                and _strings(result["expected_cases"]) and _ordered(result["expected_cases"])
+                and (result["expected_groups"] or result["expected_cases"])
+                and (result["anchor_ref"] is None or _text(result["anchor_ref"]))
+                and "plan" in roles):
+            return False
+        exclusions = result["authorized_exclusions"]
+        if not isinstance(exclusions, list):
+            return False
+        seen_ex: list[str] = []
+        for item in exclusions:
+            if not (_closed(item, {"case_id", "reason"}) and _text(item["case_id"]) and _text(item["reason"])):
+                return False
+            seen_ex.append(item["case_id"])
+        return _ordered(seen_ex)
     if profile == "ci.fix_check@1":
         return (_build_result(result, {"obligation", "outcome", "cases_verified"})
                 and _text(result["obligation"]) and _member(result["outcome"], _CHECK_OUTCOMES)
@@ -321,7 +411,7 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
                 and isinstance(result["behavior"], str) and result["behavior"].startswith("dr2b:") and len(result["behavior"]) > 5
                 and isinstance(result["assurance"], str) and result["assurance"].startswith("dr2a:") and len(result["assurance"]) > 5
                 and req_ok and opt_ok and "verdict" in roles)
-    if profile == "countergreen.replay@1":
+    if profile == COUNTERGREEN_V1_PROFILE:
         return (_closed(result, {"base", "replay_status", "semantic_status", "completion_state"})
                 and _matches(_GIT, result["base"])
                 and body["subject"]["snapshot"].startswith(result["base"].rsplit(":", 1)[0] + ":")
@@ -330,6 +420,19 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
                 and _member(result["semantic_status"], _CG_SEMANTIC)
                 and _member(result["completion_state"], _CG_COMPLETION)
                 and _json_artifacts(body, roles, {"record", "receipt"}))
+    if profile == COUNTERGREEN_V2_PROFILE:
+        return (_closed(result, {"base", "replay_status", "semantic_status", "head_result",
+                                 "base_relation", "positive_control", "completion_state"})
+                and _matches(_GIT, result["base"])
+                and body["subject"]["snapshot"].startswith(result["base"].rsplit(":", 1)[0] + ":")
+                and body["subject"]["scope"]["quantifier"] in _BOUNDED_QUANTIFIERS
+                and _member(result["replay_status"], _CG_REPLAY)
+                and _member(result["semantic_status"], _CG_SEMANTIC)
+                and _member(result["head_result"], _CG_HEAD_RESULT)
+                and _member(result["base_relation"], _CG_BASE_RELATION)
+                and _member(result["positive_control"], _CG_POSITIVE_CONTROL)
+                and _member(result["completion_state"], _CG_COMPLETION)
+                and _json_artifacts(body, roles, {"witness"}))
     if profile == CHALLENGE_PROFILE:
         return (_closed(result, _CHALLENGE_FIELDS)
                 and _matches(_DR2B, result["behavior"])

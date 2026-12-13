@@ -250,7 +250,10 @@ case "$rc" in 0|1) ;; *) exit "$rc";; esac
             self.assertEqual(list(scratch.iterdir()), [])
 
     def test_skill_md_is_compact_llm_first_and_lazy_help_works(self):
-        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skill_path = ROOT / "skills" / "assertide" / "SKILL.md"
+        if not skill_path.is_file():
+            skill_path = ROOT / "SKILL.md"
+        text = skill_path.read_text(encoding="utf-8")
         lines = text.splitlines()
         self.assertLessEqual(len(lines), 95, f"SKILL.md has {len(lines)} lines")
         self.assertLessEqual(len(text), 6000, f"SKILL.md has {len(text)} chars")

@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "execution": {
+    "suite": "synthetic-ledger-unit",
+    "config": "synthetic-pytest-defaults",
+    "runner": "synthetic-runner-linux",
+    "toolchain": "synthetic-python-pytest",
+    "snapshot": "git:sha1:741c48cc382124d52816de2931b35262758893cb"
+  },
+  "exit_code": 0,
+  "collected": 2,
+  "passed": 2,
+  "failed": 0,
+  "tests": [
+    {"nodeid": "test_ledger.py::test_empty_ledger", "outcome": "passed"},
+    {"nodeid": "test_ledger.py::test_two_entries", "outcome": "passed"}
+  ]
+}

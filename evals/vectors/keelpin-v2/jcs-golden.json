@@ -1,0 +1,5 @@
+{
+  "value": ["keelpin.interop-vector/1", {"\ue000": [1e-7, -0.0, 5e-324], "\ud800\udc00": ["\u0000/", 1e21, 0.000001]}],
+  "canonical": "[\"keelpin.interop-vector/1\",{\"\ud800\udc00\":[\"\\u0000/\",1e+21,0.000001],\"\ue000\":[1e-7,0,5e-324]}]",
+  "digest": "sha256:9467a25e02e92a0448f8a3eeb3e75914ac1c4ea040d21c9e19df0649a970e186"
+}

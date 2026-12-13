@@ -375,24 +375,28 @@ class HardeningRegressions(unittest.TestCase):
         self.assertEqual(out["decisions_needing_review"], [DECISION])
 
     def test_counterexample_direction_and_partial_order_quantifiers(self):
-        wanted = claim(scope=subject(quantifier="universal"))
-        full = self.run_receipt(scope=wanted["subject"])
-        self.assert_verdict(self.evaluate([full], wanted=wanted), "allow", "established")
+        wanted = claim(predicate="task_completed", scope=subject(quantifier="universal"))
+        task_rules = policy(predicate="task_completed")
+        full = self.carrier(GENERIC, "ci", dict(obligation=SUITE, outcome="pass"), ["report"],
+                            scope=wanted["subject"])
+        self.assert_verdict(self.evaluate([full], wanted=wanted, rules=task_rules), "allow", "established")
         counterexample = self.run_receipt(failed=1, scope=subject(quantifier="single"))
-        out = self.evaluate([full, counterexample], wanted=wanted)
+        out = self.evaluate([full, counterexample], wanted=wanted, rules=task_rules)
         self.assert_verdict(out, "defer", "contested", "narrow_counterexample_conflict")
         self.assertIn({"rel": "contradicts", "ref": counterexample["id"]}, out["verdict"]["deps"])
         foreign = self.run_receipt(failed=1, scope=subject(quantifier="single", environment="staging"))
-        out = self.evaluate([full, foreign], wanted=wanted)
+        out = self.evaluate([full, foreign], wanted=wanted, rules=task_rules)
         self.assert_verdict(out, "allow", "established", "out_of_scope_counterevidence_ignored")
         self.assertNotIn(foreign["id"], out["references"])
 
-        rules = policy(allow_scope_inclusion=True)
-        statistical = self.run_receipt(scope=subject(quantifier="statistical"))
-        out = self.evaluate([statistical], rules=rules)
+        rules = policy(predicate="task_completed", allow_scope_inclusion=True)
+        bounded_claim = claim(predicate="task_completed", scope=subject(quantifier="bounded"))
+        statistical = self.carrier(GENERIC, "ci", dict(obligation=SUITE, outcome="pass"), ["report"],
+                                   scope=subject(quantifier="statistical"))
+        out = self.evaluate([statistical], wanted=bounded_claim, rules=rules)
         self.assert_verdict(out, "defer", "partial", "scope_escalation")
         self.assertEqual(out["open_obligations"], [SUITE])
-        self.assert_verdict(self.evaluate([full], rules=rules), "allow", "established")
+        self.assert_verdict(self.evaluate([full], wanted=bounded_claim, rules=rules), "allow", "established")
 
     def test_shift_precedence_and_half_life_boundaries(self):
         rules = policy(applicability=APPLICABILITY)
@@ -478,25 +482,32 @@ class HardeningRegressions(unittest.TestCase):
 
     def test_junit_completeness_exit_code_and_obligation_mismatch(self):
         flags = self.ingest_flags("ci")
+        junit_flags = [
+            "tested_cases" if prev == "--quantifier" else arg
+            for prev, arg in zip([None, *flags[:-1]], flags)
+        ]
         junit = self.artifacts / "junit.xml"
         junit.write_text('<testsuite tests="100" failures="0"/>', encoding="ascii")
-        error = self.json_cli(3, "ingest", "git-ci", junit, *flags)
+        error = self.json_cli(3, "ingest", "git-ci", junit, *junit_flags)
         self.assertIn("summary-only JUnit XML", error["error"])
         junit.write_text('<testsuite tests="1" failures="0"><testcase name="passes"/></testsuite>', encoding="ascii")
-        inferred = self.json_cli(1, "ingest", "git-ci", junit, *flags)["receipts"][0]
+        inferred = self.json_cli(1, "ingest", "git-ci", junit, *junit_flags)["receipts"][0]
         self.assertEqual((inferred["body"]["result"]["exit_code"], inferred["body"]["result"]["outcome"]), (0, "pass"))
-        forced = ["ingest", "git-ci", junit, *flags, "--exit-code", "1"]
+        forced = ["ingest", "git-ci", junit, *junit_flags, "--exit-code", "1"]
         draft, = self.json_cli(1, *forced)["receipts"]
         sig = self.work / "forced.sig"
         sig.write_bytes(self.sign("ci", f"evidence/1:{draft['id']}"))
         verified, = self.json_cli(0, *forced, "--sig", sig)["receipts"]
         self.assertEqual(verified["body"]["result"],
                          dict(obligation=SUITE, exit_code=1, collected=1, failed=0, passed=1, outcome="fail"))
-        self.assert_verdict(self.evaluate([verified]), "deny", "refuted", "test_assertion_failed")
+        self.assert_verdict(
+            self.evaluate([verified], wanted=claim(scope=subject(quantifier="tested_cases"))),
+            "deny", "refuted", "test_assertion_failed",
+        )
 
         junit.write_text('<testsuite tests="2" skipped="1"><testcase name="passes"/>'
                          '<testcase name="skipped" status="notrun"/></testsuite>', encoding="ascii")
-        result, = self.json_cli(1, "ingest", "git-ci", junit, *flags)["receipts"]
+        result, = self.json_cli(1, "ingest", "git-ci", junit, *junit_flags)["receipts"]
         self.assertEqual(result["body"]["result"],
                          dict(obligation=SUITE, exit_code=0, collected=2, failed=0, passed=1, outcome="partial"))
         self.assertIn("skipped: 1", result["body"]["limitations"])

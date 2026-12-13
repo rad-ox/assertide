@@ -13,20 +13,21 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ..envelope import SCHEMA_ID, validate_envelope
+from ..epistemic import profile_positive_quantifiers
 from ..jcs import JCSError, SHA256_PATTERN, evidence_id, jcs_bytes, jcs_dumps, load_strict_json, sha256_bytes
 from ..trust import TrustPolicy, _artifact_parts, _open_directory, find_ssh_keygen, verify_receipt
 
-ADAPTER_NAMES = ("git_ci", "drift", "countergreen", "shift", "sarif", "gh_actions", "gh_attestation",
-                 "keelpin_evidence", "riskweir_evidence")
+ADAPTER_NAMES = ("git_ci", "execution_plan", "drift", "countergreen", "shift", "sarif", "gh_actions",
+                 "gh_attestation", "keelpin_evidence", "riskweir_evidence")
 MAX_NATIVE_BYTES = 64 * 1024 * 1024
 _NATIVE_READ_FLAGS = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
                       | getattr(os, "O_BINARY", 0))
 __all__ = [
     "ADAPTER_NAMES", "AdapterError", "AdapterDisabledError", "normalize_adapter_name",
     "is_adapter_disabled", "require_adapter_enabled", "build_carrier", "signing_payloads_for",
-    "ingest_git_ci", "ingest_drift_gate", "ingest_drift_evidence_jsonl", "ingest_keelpin_evidence",
-    "ingest_countergreen_replay", "ingest_shift_audit", "ingest_sarif", "ingest_gh_actions",
-    "ingest_gh_attestation", "ingest_riskweir_evidence", "bind_build_artifacts",
+    "ingest_git_ci", "ingest_execution_plan", "ingest_drift_gate", "ingest_drift_evidence_jsonl",
+    "ingest_keelpin_evidence", "ingest_countergreen_replay", "ingest_shift_audit", "ingest_sarif",
+    "ingest_gh_actions", "ingest_gh_attestation", "ingest_riskweir_evidence", "bind_build_artifacts",
 ]
 
 
@@ -233,6 +234,13 @@ def build_carrier(
     checked = validate_envelope(body)
     if not checked.valid_envelope:
         raise AdapterError("; ".join(checked.errors))
+    allowed_quantifiers = profile_positive_quantifiers(body)
+    observed_quantifier = body["subject"]["scope"]["quantifier"]
+    if allowed_quantifiers and observed_quantifier not in allowed_quantifiers:
+        choices = ", ".join(sorted(allowed_quantifiers))
+        raise AdapterError(
+            f"profile {body['profile']} cannot establish quantifier {observed_quantifier!r}; allowed: {choices}"
+        )
     rid = evidence_id(body)
     sig_bytes = _read_regular_bytes(signature_path) if signature_path is not None else None
     if signature_path is None and sigs_dir is not None:
@@ -285,6 +293,8 @@ def __getattr__(name: str):
             from . import gh_attestation as adapter
         case "ingest_git_ci":
             from . import git_ci as adapter
+        case "ingest_execution_plan":
+            from . import execution_plan as adapter
         case "ingest_sarif":
             from . import sarif as adapter
         case "ingest_shift_audit":

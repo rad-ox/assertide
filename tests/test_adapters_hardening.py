@@ -301,6 +301,8 @@ class AdapterHardeningTests(unittest.TestCase):
                     ingest_gh_actions(run, release_path=release_path, release_tag_proof_path=path, **OPTIONS)
 
     def test_countergreen_missing_bindings_are_in_receipt(self):
+        attr_ev = {"expect_failure": None, "base_matches_property": None,
+                   "head_failed_test_ids": [], "base_failed_test_ids": []}
         for revs, pin, missing in (
             ({"base": PREV}, DIGEST[7:], "missing_replay_head_binding"),
             ({"base": PREV, "head": HEAD}, None, "missing_native_policy_pin"),
@@ -311,10 +313,10 @@ class AdapterHardeningTests(unittest.TestCase):
                     "owner_decision": None, "revs": revs,
                 })
                 receipt = self.write_json("receipt.json", {
-                    "schema": "countergreen.receipt/1", "owner_decision": None,
+                    "schema": "countergreen.receipt/2", "rules_version": "2", "owner_decision": None,
                     "record_sha256": sha256_bytes(record.read_bytes())[7:], "policy_sha256": pin,
-                    "replay_status": "variant_survives", "semantic_status": "gap_witness",
-                    "completion_state": "completed",
+                    "replay_status": "candidate_assert_fails", "semantic_status": "gap_witness",
+                    "attribution_evidence": attr_ev, "completion_state": "completed",
                 })
                 report = ingest_countergreen_replay(record, receipt, **OPTIONS)
                 carrier, = report["receipts"]
@@ -327,13 +329,47 @@ class AdapterHardeningTests(unittest.TestCase):
             "owner_decision": None, "revs": {"base": PREV, "head": HEAD},
         })
         receipt = self.write_json("receipt-kind.json", {
-            "schema": "countergreen.receipt/1", "owner_decision": None,
+            "schema": "countergreen.receipt/2", "rules_version": "2", "owner_decision": None,
             "record_sha256": sha256_bytes(bad_kind.read_bytes())[7:], "policy_sha256": DIGEST[7:],
             "replay_status": "candidate_assert_fails", "semantic_status": "gap_witness",
-            "completion_state": "completed",
+            "attribution_evidence": attr_ev, "completion_state": "completed",
         })
         with self.assertRaisesRegex(AdapterError, "witness_replay"):
             ingest_countergreen_replay(bad_kind, receipt, **OPTIONS)
+
+    def test_countergreen_receipt_v2_rejects_malformed_schema_rules_and_attribution_evidence(self):
+        record = self.write_json("record-v2-bad.json", {
+            "schema": "countergreen.record/1", "record_kind": "witness_replay",
+            "owner_decision": None, "revs": {"base": PREV, "head": HEAD},
+        })
+        base_v2 = {
+            "schema": "countergreen.receipt/2", "rules_version": "2", "owner_decision": None,
+            "record_sha256": sha256_bytes(record.read_bytes())[7:], "policy_sha256": DIGEST[7:],
+            "replay_status": "candidate_assert_fails", "semantic_status": "defect_witness",
+            "attribution": "unknown",
+            "attribution_evidence": {
+                "expect_failure": "ZERO_BUG", "base_matches_property": False,
+                "head_failed_test_ids": ["c1"], "base_failed_test_ids": ["c1"],
+            },
+            "completion_state": "completed",
+        }
+        for bad_fields, error in (
+            ({"schema": "countergreen.receipt/1"}, "expected countergreen.receipt/2"),
+            ({"schema": "countergreen.receipt/3"}, "expected countergreen.receipt/2"),
+            ({"rules_version": "1"}, "requires rules_version '2'"),
+            ({"rules_version": None}, "requires rules_version '2'"),
+            ({"attribution_evidence": None}, "requires valid attribution_evidence"),
+            ({"attribution_evidence": {"expect_failure": None}}, "requires valid attribution_evidence"),
+            ({"attribution_evidence": {**base_v2["attribution_evidence"], "base_matches_property": 0}},
+             "requires valid attribution_evidence"),
+            ({"attribution_evidence": {**base_v2["attribution_evidence"], "head_failed_test_ids": [1]}},
+             "requires valid attribution_evidence"),
+            ({"owner_decision": "approved"}, "owner_decision_not_null"),
+        ):
+            with self.subTest(bad_fields=bad_fields):
+                path = self.write_json("receipt-v2-bad.json", base_v2 | bad_fields)
+                with self.assertRaisesRegex(AdapterError, error):
+                    ingest_countergreen_replay(record, path, **OPTIONS)
 
     def drift_verdict(self, *cases):
         return self.write_json("verdict.json", {

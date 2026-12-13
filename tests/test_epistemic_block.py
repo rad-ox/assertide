@@ -309,6 +309,67 @@ class EpistemicBlock(unittest.TestCase):
         result = graph.judge_dossier(cyclic, jcs_bytes(claim()), jcs_bytes(rules), trust)
         self.assertEqual((result["decision"], result["status"]), ("defer", "contested"))
         self.assertIn("change_cycle_undecided", result["reasons"])
+        lo, hi = sorted((r1, r2))
+        self.assertEqual(len(result["undecided_cycles"]), 1)
+        self.assertEqual(result["undecided_cycles"][0]["cycle_nodes"], [lo, hi])
+        self.assertEqual(result["undecided_cycles"][0]["attack_chain"], [lo, hi, lo])
+        self.assertEqual(result["first_gap"]["code"], "change_cycle_undecided")
+        self.assertEqual(result["first_gap"]["detail"]["cycle_nodes"], [lo, hi])
+        self.assertEqual(result["first_gap"]["detail"]["attack_chain"], [lo, hi, lo])
+        self.assertIn("->", result["first_gap"]["summary"])
+
+        # Render brief and handoff (markdown + text) for the UNDEC cycle diagnostic.
+        import html
+        import io
+        from contextlib import redirect_stdout
+        from assertide import cli
+
+        report = graph._handoff_report(result | {
+            "claim_subject": claim()["subject"], "certificate_verified": None, "certificate_errors": [],
+        })
+        self.assertEqual(report["undecided_cycles"], result["undecided_cycles"])
+        brief = cli._brief_card(report)
+        self.assertLessEqual(len(brief.encode("utf-8")) + 1, 1536)
+        self.assertIn("undecided revocation cycle:", brief)
+        self.assertIn("->", brief)
+        for md in (True, False):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                cli._handoff_card(report, markdown=md, color=False)
+            rendered = html.unescape(buf.getvalue()) if md else buf.getvalue()
+            self.assertIn("Undecided Appeal Cycles (UNDEC)", rendered)
+            self.assertIn(lo, rendered)
+            self.assertIn(hi, rendered)
+            self.assertIn(f"{lo} -> {hi} -> {lo}", rendered)
+
+        # 3-cycle preserves exact directed attack chain order.
+        x1, x2, x3 = sorted(sha256_bytes(name) for name in (b"C1", b"C2", b"C3"))
+        cycle3 = {
+            x1: event("revoke", support | {"id": x3})["body"],
+            x3: event("revoke", support | {"id": x2})["body"],
+            x2: event("revoke", support | {"id": x1})["body"],
+        }
+        cyclic3 = replace(admitted, bodies=dict(admitted.bodies) | cycle3,
+                          admissible=admitted.admissible | cycle3.keys(),
+                          verified_key_ids=dict(admitted.verified_key_ids) | dict.fromkeys(cycle3, ()),
+                          carrier_count=admitted.carrier_count + 3)
+        res3 = graph.judge_dossier(cyclic3, jcs_bytes(claim()), jcs_bytes(rules), trust)
+        self.assertEqual(res3["undecided_cycles"][0]["cycle_nodes"], [x1, x2, x3])
+        self.assertEqual(res3["undecided_cycles"][0]["attack_chain"], [x1, x3, x2, x1])
+        self.assertEqual(res3["first_gap"]["detail"]["attack_chain"], [x1, x3, x2, x1])
+
+        # Breaking the 2-cycle via an unattacked revocation resolves UNDEC and clears undecided_cycles.
+        breaker = event("revoke", support | {"id": r1})
+        bid_break = breaker["id"]
+        broken = replace(cyclic, bodies=dict(cyclic.bodies) | {bid_break: breaker["body"]},
+                         admissible=cyclic.admissible | {bid_break},
+                         verified_key_ids=dict(cyclic.verified_key_ids) | {bid_break: ()},
+                         carrier_count=cyclic.carrier_count + 1)
+        res_broken = graph.judge_dossier(broken, jcs_bytes(claim()), jcs_bytes(rules), trust)
+        self.assertNotIn("change_cycle_undecided", res_broken["reasons"])
+        self.assertEqual(res_broken["undecided_cycles"], [])
+        self.assertEqual(res_broken["decision"], "allow")
+        self.assertIsNone(res_broken["first_gap"])
 
         c = event("challenge", support)
         b = event("revoke", c)
@@ -345,11 +406,24 @@ class EpistemicBlock(unittest.TestCase):
         self.assertEqual((challenge["stable_until"], challenge["next_state"]["status"]), (T1, "contested"))
 
     def test_undominated_scope_alternatives_preserves_incomparable_scopes_and_conflicts(self):
-        rows = [receipt(scope=subject(q)) for q in ("single", "bounded", "statistical")]
-        wanted, rules = claim(subject("universal")), policy(allow_scope_inclusion=True)
+        generic = "ci.obligation@1"
+
+        def obs(quantifier, *, fail=False):
+            return carrier(generic, dict(obligation=SUITE, outcome="fail" if fail else "pass"),
+                           scope=subject(quantifier))
+
+        rows = [obs(q) for q in ("single", "bounded", "statistical")]
+        wanted = claim(subject("universal"), predicate="task_completed")
+        rules = policy(allow_scope_inclusion=True, predicate="task_completed")
+        cfg = trust_config(rules)
+        cfg["issuers"]["ci"]["allowed_profiles"].append(generic)
+        cfg["issuers"]["ci"]["runner_attested_profiles"].append(generic)
 
         def alternatives(entries):
-            result = self.judge(entries, wanted=wanted, rules=rules)
+            trust = ssh.load_trust_policy(jcs_bytes(cfg))
+            with patch.object(ssh, "verify_artifacts", new=in_memory_artifacts):
+                dossier = graph.admit_dossier(entries, trust, allow_runner_attested=True, ssh_keygen_path="")
+            result = graph.judge_dossier(dossier, jcs_bytes(wanted), jcs_bytes(rules), trust)
             self.assertEqual(result["decision"], "defer")
             return {row["subject"]["scope"]["quantifier"]: row
                     for row in result["undominated_alternatives"]}
@@ -360,7 +434,7 @@ class EpistemicBlock(unittest.TestCase):
             self.assertEqual(clean[quantifier]["references"], [entry["id"]])
             self.assertEqual(clean[quantifier]["obligations"], [SUITE])
             self.assertFalse(clean[quantifier]["contested"])
-        fail = receipt(scope=subject("single"), fail=True)
+        fail = obs("single", fail=True)
         disputed = alternatives([*rows, fail])
         self.assertEqual(set(disputed), {"single", "bounded", "statistical"})
         self.assertTrue(disputed["single"]["contested"])

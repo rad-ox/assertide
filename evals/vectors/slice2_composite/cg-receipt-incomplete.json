@@ -1,12 +1,18 @@
 {
-  "schema": "countergreen.receipt/1",
+  "schema": "countergreen.receipt/2",
   "record_sha256": "4470cac05f529ab9d2e24f09ef1aa82819e94ee291fda34fdf48c70ad2b52fef",
   "policy_sha256": "cc51053c8011afe27f35338d40c4cb69696585dd7a1034fd4248b232eaba24b2",
-  "rules_version": "1",
+  "rules_version": "2",
   "owner_decision": null,
   "replay_status": "inconclusive",
   "semantic_status": "inconclusive",
   "attribution": "not_applicable",
+  "attribution_evidence": {
+    "expect_failure": null,
+    "base_matches_property": null,
+    "head_failed_test_ids": [],
+    "base_failed_test_ids": []
+  },
   "completion_state": "partial",
   "reason": "Only the baseline observation is available.",
   "oracle": {
@@ -22,7 +28,7 @@
   },
   "module_provenance": [],
   "phases": {
-    "suite_on_head": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "adapter": "pytest_junit", "outcome": "PASS", "test_ids": ["test_before_expiry", "test_after_expiry"], "failure_signature": ""},
+    "suite_on_head": {"total": 1, "passed": 1, "failed": 0, "timed_out": 0, "consistent": true, "exit_codes": [0], "adapter": "pytest_junit", "outcome": "PASS", "test_ids": ["test_before_expiry", "test_after_expiry"], "executed_test_ids": ["test_before_expiry", "test_after_expiry"], "skipped_test_ids": [], "failed_test_ids": [], "attempt_inventories_stable": true, "failure_signature": ""},
     "suite_on_variant": null,
     "candidate_on_head": null,
     "candidate_on_variant": null,

@@ -22,11 +22,12 @@ from types import MappingProxyType
 from typing import Any, TypeVar
 
 from .envelope import (
-    CHALLENGE_PROFILE, GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE, QUANTIFIER_RANK, SARIF_PROFILE, SCHEMA_ID,
-    SHIFT_PROFILE, TOMBSTONE_PROFILE, EnvelopeCheckResult, validate_envelope,
+    CHALLENGE_PROFILE, EXECUTION_PLAN_PROFILE, GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE, QUANTIFIER_RANK,
+    SARIF_PROFILE, SCHEMA_ID, SHIFT_PROFILE, TEST_RUN_V2_PROFILE, TOMBSTONE_PROFILE,
+    EnvelopeCheckResult, validate_envelope,
 )
 from .jcs import JCSError, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes, signing_payload
-from .keelpin import PROFILE as KEELPIN_PROFILE, native_problem as _keelpin_native_problem, vote as _keelpin_vote
+from .keelpin import PROFILES as KEELPIN_PROFILES, native_problem as _keelpin_native_problem, vote as _keelpin_vote
 from .riskweir import PROFILE as RISKWEIR_PROFILE, native_problem as _riskweir_native_problem, vote as _riskweir_vote
 
 
@@ -39,12 +40,12 @@ ALLOWED_SSH_KEY_TYPES = frozenset({
 })
 _PRINCIPAL = re.compile(r"[A-Za-z0-9_.@+-]+")
 _SUPPORT_PROFILES = frozenset({
-    "ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "drift.gate@1", "countergreen.replay@1",
-    CHALLENGE_PROFILE, TOMBSTONE_PROFILE, SHIFT_PROFILE, SARIF_PROFILE, GH_ACTIONS_PROFILE,
-    GH_ATTESTATION_PROFILE, KEELPIN_PROFILE, RISKWEIR_PROFILE,
-})
+    "ci.test_run@1", TEST_RUN_V2_PROFILE, EXECUTION_PLAN_PROFILE, "ci.fix_check@1", "ci.obligation@1",
+    "drift.gate@1", "countergreen.replay@1", "countergreen.replay@2", CHALLENGE_PROFILE, TOMBSTONE_PROFILE,
+    SHIFT_PROFILE, SARIF_PROFILE, GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE, RISKWEIR_PROFILE,
+}) | KEELPIN_PROFILES
 _NATIVE_PROJECTIONS = {
-    KEELPIN_PROFILE: (_keelpin_native_problem, _keelpin_vote),
+    **dict.fromkeys(KEELPIN_PROFILES, (_keelpin_native_problem, _keelpin_vote)),
     RISKWEIR_PROFILE: (_riskweir_native_problem, _riskweir_vote),
 }
 

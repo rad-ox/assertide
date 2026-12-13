@@ -7,7 +7,7 @@
   "required": ["schema", "profile", "issuer", "subject", "context", "observed_at", "valid_until", "origins", "deps", "native", "result", "assumptions", "limitations"],
   "properties": {
     "schema": { "const": "evidence/1" },
-    "profile": { "enum": ["ci.test_run@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1", "keelpin.compat@1", "riskweir.sequential@1"] },
+    "profile": { "enum": ["ci.test_run@1", "ci.test_run@2", "ci.execution_plan@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "countergreen.replay@2", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1", "keelpin.compat@1", "keelpin.compat@2", "riskweir.sequential@1"] },
     "issuer": { "$ref": "#/$defs/text" },
     "subject": { "$ref": "#/$defs/subject" },
     "context": { "$ref": "#/$defs/context" },
@@ -34,6 +34,19 @@
     {
       "if": { "properties": { "profile": { "const": "ci.test_run@1" } } },
       "then": { "properties": { "result": { "$ref": "#/$defs/testRun" }, "native": { "minItems": 1 } } }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "ci.test_run@2" } } },
+      "then": { "properties": { "result": { "$ref": "#/$defs/testRunV2" }, "native": { "minItems": 1 } } }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "ci.execution_plan@1" } } },
+      "then": {
+        "properties": {
+          "result": { "$ref": "#/$defs/executionPlan" },
+          "native": { "contains": { "properties": { "role": { "const": "plan" } } } }
+        }
+      }
     },
     {
       "if": { "properties": { "profile": { "const": "ci.fix_check@1" } } },
@@ -145,6 +158,30 @@
       }
     },
     {
+      "if": { "properties": { "profile": { "const": "keelpin.compat@2" } } },
+      "then": {
+        "properties": {
+          "subject": { "properties": { "scope": { "properties": {
+            "domain": { "const": "dependency_compatibility" },
+            "quantifier": { "const": "tested_cases" }
+          } } } },
+          "context": { "properties": { "execution": { "$ref": "#/$defs/sha256" } } },
+          "result": { "$ref": "#/$defs/keelpinCompatV2" },
+          "native": {
+            "$ref": "#/$defs/jsonNative",
+            "minItems": 2,
+            "maxItems": 3,
+            "items": { "properties": { "role": { "enum": ["lock", "plan", "report"] } } },
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "lock" } } }, "maxContains": 1 },
+              { "contains": { "properties": { "role": { "const": "report" } } }, "maxContains": 1 },
+              { "contains": { "properties": { "role": { "const": "plan" } } }, "minContains": 0, "maxContains": 1 }
+            ]
+          }
+        }
+      }
+    },
+    {
       "if": { "properties": { "profile": { "const": "riskweir.sequential@1" } } },
       "then": {
         "properties": {
@@ -208,6 +245,25 @@
               { "contains": { "properties": { "role": { "const": "record" } } } },
               { "contains": { "properties": { "role": { "const": "receipt" } } } }
             ]
+          }
+        },
+        "if": { "properties": { "result": { "properties": { "base": { "pattern": "^git:sha1:" } } } } },
+        "then": { "properties": { "subject": { "properties": { "snapshot": { "pattern": "^git:sha1:" } } } } },
+        "else": { "properties": { "subject": { "properties": { "snapshot": { "pattern": "^git:sha256:" } } } } }
+      }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "countergreen.replay@2" } } },
+      "then": {
+        "properties": {
+          "subject": { "$ref": "#/$defs/boundedSubject" },
+          "result": { "$ref": "#/$defs/countergreenReplayV2" },
+          "context": { "properties": { "execution": { "$ref": "#/$defs/sha256" } } },
+          "native": {
+            "$ref": "#/$defs/jsonNative",
+            "minItems": 1,
+            "maxItems": 1,
+            "contains": { "properties": { "role": { "const": "witness" } } }
           }
         },
         "if": { "properties": { "result": { "properties": { "base": { "pattern": "^git:sha1:" } } } } },
@@ -319,6 +375,62 @@
           "then": { "properties": { "native_replayed": { "const": true } } }
         }
       ]
+    },
+    "keelpinCompatV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "predicate", "ecosystem", "package_manager", "dependency", "plan_identity",
+        "matrix_obligation", "obligation_spec", "materialized_variant_manifest_digest", "coverage", "removal_sets",
+        "activation_summary", "verified_cells", "unverified_cells", "overall_status", "check_status", "counts",
+        "completion_state", "material_limits", "owner_decision", "action_authority", "quantifier"],
+      "properties": {
+        "mode": { "const": "delete-check" },
+        "predicate": { "const": "workaround_removal_preserves_scope" },
+        "ecosystem": { "enum": ["python", "node"] },
+        "package_manager": { "enum": ["pip", "npm"] },
+        "dependency": { "$ref": "#/$defs/text" },
+        "plan_identity": { "$ref": "#/$defs/sha256" },
+        "matrix_obligation": { "pattern": "^keelpin\\.compat@2:sha256:[0-9a-f]{64}$", "type": "string" },
+        "obligation_spec": { "type": "array", "minItems": 12, "maxItems": 12 },
+        "materialized_variant_manifest_digest": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "coverage": { "type": "object", "required": ["required", "requested", "executed", "conclusive", "unverified", "policy_coverage"],
+          "properties": { "policy_coverage": { "enum": ["complete", "incomplete"] } } },
+        "removal_sets": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["removal_set_id", "members", "activation"] } },
+        "activation_summary": { "type": "object", "additionalProperties": false,
+          "required": ["requirement_satisfied", "control_cells", "unobserved_sets"],
+          "properties": {
+            "requirement_satisfied": { "type": "boolean" },
+            "control_cells": { "type": "integer", "minimum": 0 },
+            "unobserved_sets": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/sha256" } }
+          }
+        },
+        "verified_cells": { "type": "array", "items": { "$ref": "#/$defs/keelpinCellV2",
+          "properties": { "status": { "enum": ["preservato", "modificato"] } } } },
+        "unverified_cells": { "type": "array", "items": { "$ref": "#/$defs/keelpinCellV2",
+          "properties": { "status": { "const": "non verificato" } } } },
+        "overall_status": { "enum": ["preservato", "modificato", "non verificato"] },
+        "check_status": { "enum": ["preservato", "modificato", "non verificato"] },
+        "counts": { "type": "object", "required": ["preservato", "modificato", "non verificato"],
+          "additionalProperties": { "type": "integer", "minimum": 0 }, "maxProperties": 3 },
+        "completion_state": { "enum": ["completed", "partial"] },
+        "material_limits": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "owner_decision": { "type": "null" },
+        "action_authority": { "const": "none" },
+        "quantifier": { "const": "tested_cases" }
+      }
+    },
+    "keelpinCellV2": {
+      "type": "object",
+      "required": ["removal_set_id", "version", "environment", "property_id", "status", "reason",
+        "with_observation_ref", "without_observation_ref"],
+      "properties": {
+        "removal_set_id": { "$ref": "#/$defs/sha256" },
+        "version": { "$ref": "#/$defs/text" },
+        "environment": { "$ref": "#/$defs/text" },
+        "property_id": { "$ref": "#/$defs/text" },
+        "reason": { "$ref": "#/$defs/text" },
+        "status": { "enum": ["preservato", "modificato", "non verificato"] }
+      }
     },
     "keelpinCell": {
       "type": "object",
@@ -473,6 +585,85 @@
         "build_profile": { "$ref": "#/$defs/text" },
         "build_digest": { "$ref": "#/$defs/sha256" },
         "case_ids": { "$ref": "#/$defs/idSet" }
+      }
+    },
+    "testAttempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classname", "name", "index", "outcome"],
+      "properties": {
+        "classname": { "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+        "name": { "$ref": "#/$defs/text" },
+        "index": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "outcome": { "enum": ["passed", "failed", "skipped", "flaky", "unknown"] }
+      }
+    },
+    "testRunV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "obligation", "exit_code", "collected", "executed", "passed", "failed",
+        "skipped", "flaky", "unknown", "outcome",
+        "collected_case_ids", "passed_case_ids", "skipped_case_ids", "failed_case_ids", "attempts"
+      ],
+      "properties": {
+        "obligation": { "$ref": "#/$defs/text" },
+        "exit_code": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "collected": { "$ref": "#/$defs/count" },
+        "executed": { "$ref": "#/$defs/count" },
+        "passed": { "$ref": "#/$defs/count" },
+        "failed": { "$ref": "#/$defs/count" },
+        "skipped": { "$ref": "#/$defs/count" },
+        "flaky": { "$ref": "#/$defs/count" },
+        "unknown": { "$ref": "#/$defs/count" },
+        "outcome": { "enum": ["pass", "fail", "empty", "partial"] },
+        "collected_case_ids": { "$ref": "#/$defs/idSet" },
+        "passed_case_ids": { "$ref": "#/$defs/idSet" },
+        "skipped_case_ids": { "$ref": "#/$defs/idSet" },
+        "failed_case_ids": { "$ref": "#/$defs/idSet" },
+        "attempts": { "type": "array", "items": { "$ref": "#/$defs/testAttempt" } },
+        "build_profile": { "$ref": "#/$defs/text" },
+        "build_digest": { "$ref": "#/$defs/sha256" },
+        "plan_digest": { "$ref": "#/$defs/sha256" },
+        "oracle_id": { "$ref": "#/$defs/text" },
+        "execution_identity": { "$ref": "#/$defs/executionIdentity" }
+      }
+    },
+    "executionIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "repository", "workflow_ref", "run_id", "attempt", "group"],
+      "properties": {
+        "provider": { "$ref": "#/$defs/text" },
+        "repository": { "$ref": "#/$defs/text" },
+        "workflow_ref": { "$ref": "#/$defs/text" },
+        "run_id": { "$ref": "#/$defs/text" },
+        "attempt": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "group": { "$ref": "#/$defs/text" }
+      }
+    },
+    "authorizedExclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "reason"],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/text" },
+        "reason": { "$ref": "#/$defs/text" }
+      }
+    },
+    "executionPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plan_id", "obligation", "expected_groups", "expected_cases", "authorized_exclusions", "anchor_ref"],
+      "properties": {
+        "plan_id": { "$ref": "#/$defs/text" },
+        "obligation": { "$ref": "#/$defs/text" },
+        "expected_groups": { "$ref": "#/$defs/idSet" },
+        "expected_cases": { "$ref": "#/$defs/idSet" },
+        "authorized_exclusions": { "type": "array", "items": { "$ref": "#/$defs/authorizedExclusion" } },
+        "anchor_ref": { "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+        "build_profile": { "$ref": "#/$defs/text" },
+        "build_digest": { "$ref": "#/$defs/sha256" }
       }
     },
     "checkOutcome": { "enum": ["pass", "fail", "inconclusive"] },
@@ -631,6 +822,37 @@
             "variant_already_caught", "candidate_non_discriminating", "invalid_oracle", "inconclusive"
           ]
         },
+        "completion_state": { "enum": ["completed", "partial", "failed", "safely_aborted"] }
+      }
+    },
+    "countergreenReplayV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base", "replay_status", "semantic_status", "head_result",
+        "base_relation", "positive_control", "completion_state"
+      ],
+      "properties": {
+        "base": { "$ref": "#/$defs/snapshot", "pattern": "^git:" },
+        "replay_status": {
+          "enum": [
+            "baseline_stable", "variant_survives", "candidate_passes", "candidate_assert_fails", "inconclusive"
+          ]
+        },
+        "semantic_status": {
+          "enum": [
+            "gap_witness", "defect_witness", "behavioral_divergence", "unresolved_policy",
+            "variant_already_caught", "candidate_non_discriminating", "invalid_oracle", "inconclusive"
+          ]
+        },
+        "head_result": { "enum": ["pass", "defect_observed", "inconclusive", "not_run"] },
+        "base_relation": {
+          "enum": [
+            "pass_on_base", "same_check_and_signature", "different_check_or_signature",
+            "inventory_diverged", "symbol_absent_on_base", "base_runtime_error", "not_run"
+          ]
+        },
+        "positive_control": { "enum": ["passed", "failed", "not_provided"] },
         "completion_state": { "enum": ["completed", "partial", "failed", "safely_aborted"] }
       }
     },

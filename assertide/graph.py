@@ -24,19 +24,22 @@ except ImportError:
     fcntl = None
 
 from .envelope import (
-    CHALLENGE_PROFILE, GH_ATTESTATION_PROFILE, KNOWN_PROFILES, SHIFT_COVERAGE_LIMITATION, SHIFT_PROFILE,
-    TOMBSTONE_PROFILE, VERDICT_STATUSES, is_test_or_drift_obligation, quantifier_covers,
-    quantifier_narrower_or_equal, validate_envelope, validate_subject, validate_utc,
+    CHALLENGE_PROFILE, COUNTERGREEN_PROFILES, EXECUTION_PLAN_PROFILE, GH_ATTESTATION_PROFILE, KNOWN_PROFILES,
+    SHIFT_COVERAGE_LIMITATION, SHIFT_PROFILE, TEST_RUN_V2_PROFILE, TOMBSTONE_PROFILE, VERDICT_STATUSES,
+    is_test_or_drift_obligation, quantifier_covers, quantifier_narrower_or_equal, validate_envelope,
+    validate_subject, validate_utc,
 )
 from .epistemic import (
     _CI_RUN_PROFILES, _EXACT_PROFILE_PREDICATES, _PROTECTED_BUILD_FIELDS, EventLabelling, IndependencePacking,
     _build_join_groups, _build_policy_rejection,
-    _ci_run_vote, _drift_domain_vote, _invalid_build_policy_field, _profile_matches_predicate, _skipped_tests,
-    compute_load_bearing_core,
-    grounded_event_labelling, pack_independent_supports, undominated_scope_alternatives,
+    _ci_run_vote, _drift_domain_vote, _invalid_build_policy_field, _plan_native_digest,
+    _profile_matches_predicate, _skipped_tests,
+    allowed_profiles_for_obligation, common_cause_disclosures, compute_load_bearing_core,
+    evaluate_plan_completeness, grounded_event_labelling, has_constitutive_support, pack_independent_supports,
+    policy_predicate_error, profile_supports_quantifier, replication_roots, undominated_scope_alternatives,
 )
 from .jcs import MAX_SAFE_INT, JCSError, SHA256_PATTERN, evidence_id, jcs_bytes, load_strict_json, sha256_bytes
-from .keelpin import PROFILE as KEELPIN_PROFILE, vote as _keelpin_vote
+from .keelpin import PROFILES as KEELPIN_PROFILES, vote as _keelpin_vote
 from .riskweir import PREDICATE as RISKWEIR_PREDICATE, PROFILE as RISKWEIR_PROFILE, vote as _riskweir_vote
 from .trust import (
     MAX_SIGNATURE_BYTES, ReceiptVerification, TrustPolicy, VerificationCache,
@@ -49,7 +52,7 @@ _LINEAGE = {"derived_from", "supports", "qualifies"}
 _BIDIRECTIONAL = {"contradicts", "revokes", "supersedes", "qualifies"}
 _CHANGE = "evidence.change@1"
 _VERDICT = "claim.verdict@1"
-_COUNTERGREEN = "countergreen.replay@1"
+_COUNTERGREEN_PROFILES = COUNTERGREEN_PROFILES
 _COUNTERGREEN_UNVERIFIED = {"native_verifier_not_run", "native_verifier_failed",
                             "missing_replay_head_binding", "missing_native_policy_pin"}
 _DRIFT_DOMAIN_LIMITATIONS = {
@@ -363,6 +366,12 @@ class ReverseIndex:
         receipt_keys = {entry["id"]: entry["key_id"] for entry in entries
                         if entry["kind"] == "receipt" and entry.get("key_id")}
         receipt_bodies = {entry["id"]: entry["body"] for entry in entries if entry["kind"] == "receipt"}
+        plan_digests_to_rid: dict[str, str] = {}
+        for rid, rbody in receipt_bodies.items():
+            if rbody.get("profile") == EXECUTION_PLAN_PROFILE:
+                plan_digests_to_rid[rid] = rid
+                if native_plan_dig := _plan_native_digest(rbody):
+                    plan_digests_to_rid[native_plan_dig] = rid
 
         for entry in entries:
             if entry["kind"] == "receipt":
@@ -370,10 +379,25 @@ class ReverseIndex:
                 dst = node("receipt:" + entry["id"])
                 edge("input:snapshot:" + body["subject"]["snapshot"], dst)
                 edge("input:policy:" + body["context"]["policy"], dst)
-                if body.get("profile") == SHIFT_PROFILE:
+                profile = body.get("profile")
+                res = body.get("result")
+                if profile == SHIFT_PROFILE:
                     population, epoch = body["result"]["population"], body["result"]["epoch"]
                     edge("input:population:" + population, dst)
                     edge(f"input:epoch:{population}:{epoch}", dst)
+                if isinstance(res, dict):
+                    if profile == EXECUTION_PLAN_PROFILE:
+                        if isinstance(plan_id := res.get("plan_id"), str) and plan_id:
+                            edge("input:plan:" + plan_id, dst)
+                        edge("input:plan_digest:" + entry["id"], dst)
+                        if native_plan_dig := _plan_native_digest(body):
+                            edge("input:plan_digest:" + native_plan_dig, dst)
+                    if isinstance(oracle_id := res.get("oracle_id"), str) and oracle_id:
+                        edge("input:oracle:" + oracle_id, dst)
+                    if isinstance(plan_digest := res.get("plan_digest"), str) and plan_digest:
+                        edge("input:plan_digest:" + plan_digest, dst)
+                        if (matched_plan := plan_digests_to_rid.get(plan_digest)) and matched_plan != entry["id"]:
+                            edge("receipt:" + matched_plan, dst)
                 if body["context"]["execution"]:
                     edge("input:artifact:" + body["context"]["execution"], dst)
                 for item in body["native"]:
@@ -444,16 +468,27 @@ class ReverseIndex:
         prefix, subject_node, scope_node = _subject_selectors(body["subject"])
         triggers = {"receipt:" + dep["ref"] for dep in body["deps"]} | {scope_node}
         profile, result = body["profile"], body["result"]
-        if profile in {SHIFT_PROFILE, _COUNTERGREEN}:
+        if profile == SHIFT_PROFILE or profile in _COUNTERGREEN_PROFILES:
             triggers.add(subject_node)
         if profile == SHIFT_PROFILE:
             triggers.add(f"selector:population:{prefix}:{result['population']}")
-        if profile in KNOWN_PROFILES and profile in _CI_RUN_PROFILES | {"ci.fix_check@1", "ci.obligation@1", "drift.gate@1"}:
+        if profile == EXECUTION_PLAN_PROFILE:
+            triggers.add(f"selector:obligation:{prefix}:{result['obligation']}")
+            if isinstance(plan_id := result.get("plan_id"), str) and plan_id:
+                triggers.add("input:plan:" + plan_id)
+            triggers.add("input:plan_digest:" + evidence_id(body))
+            if native_plan_dig := _plan_native_digest(body):
+                triggers.add("input:plan_digest:" + native_plan_dig)
+        elif profile in KNOWN_PROFILES and profile in _CI_RUN_PROFILES | {"ci.fix_check@1", "ci.obligation@1", "drift.gate@1"}:
             obligation = result["requirement" if profile == "drift.gate@1" else "obligation"]
             triggers.add(f"selector:obligation:{prefix}:{obligation}")
         elif profile in _DRIFT_DOMAIN_LIMITATIONS or profile in _EXACT_PROFILE_PREDICATES:
             obligation, _ = _vote(body)
             triggers.add(f"selector:obligation:{prefix}:{obligation}")
+        if isinstance(oracle_id := result.get("oracle_id"), str) and oracle_id:
+            triggers.add("input:oracle:" + oracle_id)
+        if isinstance(plan_digest := result.get("plan_digest"), str) and plan_digest:
+            triggers.add("input:plan_digest:" + plan_digest)
         return self.impact(triggers & self._edges.keys())
 
     def _walk(self, starts: Iterable[str]) -> set[str]:
@@ -543,6 +578,8 @@ def _validate_policy(policy_bytes: bytes) -> dict:
                    or (GH_ATTESTATION_PROFILE in names and is_test_or_drift_obligation(obligation))
                    for obligation, names in profiles.items())):
         raise ValueError("invalid protected consumer policy obligation_profiles")
+    if predicate_error := policy_predicate_error(policy):
+        raise ValueError(f"invalid protected consumer policy: {predicate_error}")
     if bad_field := _invalid_build_policy_field(policy):
         raise ValueError(f"invalid protected consumer policy {bad_field}")
     if (applicability := policy.get("applicability")) is not None:
@@ -664,12 +701,14 @@ def _age(body: dict, now: str) -> str | None:
     return None
 
 
-def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None) -> tuple[str | None, str | None]:
+def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None,
+          retry_policy: str = "forbid") -> tuple[str | None, str | None]:
     profile, result = body["profile"], body["result"]
     obligation = result.get("obligation")
     if profile in _CI_RUN_PROFILES:
         vote = _ci_run_vote(
-            body, max_skipped=max_skipped, quantifier=quantifier or body["subject"]["scope"]["quantifier"])
+            body, max_skipped=max_skipped, quantifier=quantifier or body["subject"]["scope"]["quantifier"],
+            retry_policy=retry_policy)
         return (obligation, vote) if vote is not None else (None, None)
     elif profile in {"ci.fix_check@1", "ci.obligation@1"}:
         if result["outcome"] == "fail":
@@ -688,7 +727,7 @@ def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None) ->
                             "bound": "bound_not_verified", "missing": "missing_proof"}[result["proof"]]
     elif profile in _DRIFT_DOMAIN_LIMITATIONS:
         return _drift_domain_vote(body)
-    elif profile == KEELPIN_PROFILE:
+    elif profile in KEELPIN_PROFILES:
         return _keelpin_vote(body)
     elif profile == RISKWEIR_PROFILE:
         return _riskweir_vote(body)
@@ -878,23 +917,123 @@ def _event_revocations(bodies: Mapping[str, dict], events: set[str],
     return attacks, grounded_event_labelling(active, attacks)
 
 
+def _undecided_cycle_diagnostics(
+    undecided: set[str], all_undec: frozenset[str], attacks: Mapping[str, tuple[str, ...]],
+) -> list[dict]:
+    """Extract deterministic cycle nodes and directed attack chains for undecided Dung appeal cycles."""
+    if not undecided:
+        return []
+    rev_attacks: dict[str, set[str]] = defaultdict(set)
+    for attacker, targets in attacks.items():
+        if attacker not in all_undec:
+            continue
+        for target in targets:
+            if target in all_undec:
+                rev_attacks[target].add(attacker)
+    scope_nodes = set(undecided)
+    pending = deque(scope_nodes)
+    while pending:
+        curr = pending.popleft()
+        for nxt in (*attacks.get(curr, ()), *rev_attacks.get(curr, ())):
+            if nxt in all_undec and nxt not in scope_nodes:
+                scope_nodes.add(nxt)
+                pending.append(nxt)
+    adj = {u: sorted(v for v in attacks.get(u, ()) if v in scope_nodes) for u in sorted(scope_nodes)}
+    rev = {u: sorted(v for v in rev_attacks.get(u, ()) if v in scope_nodes) for u in sorted(scope_nodes)}
+    order: list[str] = []
+    visited: set[str] = set()
+    for root in sorted(scope_nodes):
+        if root in visited:
+            continue
+        stack: list[tuple[str, int]] = [(root, 0)]
+        visited.add(root)
+        while stack:
+            curr_node, idx = stack[-1]
+            neighbors = adj[curr_node]
+            if idx < len(neighbors):
+                stack[-1] = (curr_node, idx + 1)
+                nxt = neighbors[idx]
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append((nxt, 0))
+            else:
+                stack.pop()
+                order.append(curr_node)
+    assigned: set[str] = set()
+    sccs: list[list[str]] = []
+    for root in reversed(order):
+        if root in assigned:
+            continue
+        comp: list[str] = []
+        q = deque([root])
+        assigned.add(root)
+        while q:
+            curr = q.popleft()
+            comp.append(curr)
+            for nxt in rev[curr]:
+                if nxt not in assigned:
+                    assigned.add(nxt)
+                    q.append(nxt)
+        comp.sort()
+        if len(comp) > 1 or (len(comp) == 1 and comp[0] in adj[comp[0]]):
+            sccs.append(comp)
+    sccs.sort(key=lambda comp: comp[0])
+    diagnostics: list[dict] = []
+    for comp in sccs:
+        comp_set = set(comp)
+        start = comp[0]
+        chain = [start, start]
+        if start not in adj[start]:
+            parents: dict[str, str] = {}
+            bfs = deque([start])
+            found = False
+            while bfs and not found:
+                curr = bfs.popleft()
+                for nxt in adj[curr]:
+                    if nxt not in comp_set:
+                        continue
+                    if nxt == start:
+                        path = [start]
+                        back = curr
+                        while back != start:
+                            path.append(back)
+                            back = parents[back]
+                        path.append(start)
+                        chain = list(reversed(path))
+                        found = True
+                        break
+                    if nxt not in parents and nxt != start:
+                        parents[nxt] = curr
+                        bfs.append(nxt)
+        edges = [{"attacker": u, "target": v} for u in comp for v in adj[u] if v in comp_set]
+        diagnostics.append({
+            "cycle_nodes": comp,
+            "attack_chain": chain,
+            "attack_edges": edges,
+        })
+    return diagnostics
+
+
 def _events(bodies: Mapping[str, dict], admissible: frozenset[str], inactive: dict[str, str],
             subject: dict, cid: str, relevant: set[str], challengeable: set[str],
-            reasons: set[str]) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]], set[str]]:
+            reasons: set[str], *, parent_claim_ids: frozenset[str] = frozenset()) -> tuple[
+                dict[str, set[str]], dict[str, set[str]], dict[str, set[str]], set[str], list[dict]]:
     challenges: dict[str, set[str]] = defaultdict(set)
     revocations: dict[str, set[str]] = defaultdict(set)
     replacements: dict[str, set[str]] = defaultdict(set)
+    claim_targets = frozenset({cid}) | parent_claim_ids
     events = {rid for rid in admissible if bodies[rid]["profile"] == _CHANGE}
     meta_revocations, labelling = _event_revocations(bodies, events, inactive)
     if labelling.out_events:
         reasons.add("change_event_revoked")
-    undecided = set()
+    undecided: set[str] = set()
+    undecided_cycles: list[dict] = []
     if labelling.undec_events:
         reasons.add("change_cycle_undecided")
         targeters: dict[str, set[str]] = defaultdict(set)
         for rid in events:
             targeters[bodies[rid]["deps"][0]["ref"]].add(rid)
-        affected = {cid} | relevant
+        affected = set(claim_targets) | relevant
         pending = deque(affected)
         while pending:
             for rid in targeters.get(pending.popleft(), ()):
@@ -907,11 +1046,12 @@ def _events(bodies: Mapping[str, dict], admissible: frozenset[str], inactive: di
         # still identifies the scope whose change history is undecided.
         undecided = {rid for rid in labelling.undec_events
                      if rid in affected or jcs_bytes(bodies[rid]["subject"]) in scopes}
+        undecided_cycles = _undecided_cycle_diagnostics(undecided, labelling.undec_events, meta_revocations)
     for rid in events - labelling.out_events - labelling.undec_events - meta_revocations.keys():
         body = bodies[rid]
         event = body["result"]["event"]
         old = body["deps"][0]["ref"]
-        if old not in relevant and not (event == "challenge" and old == cid):
+        if old not in relevant and not (event == "challenge" and old in claim_targets):
             if (event == "revoke" and old in events and inactive.get(rid) == "future_evidence"
                     and body["subject"] == bodies[old]["subject"]
                     and body["observed_at"] >= bodies[old]["observed_at"]
@@ -925,12 +1065,19 @@ def _events(bodies: Mapping[str, dict], admissible: frozenset[str], inactive: di
         # A population audit is not restricted to the claim snapshot. Its event
         # must still match the old scope and the appropriate audit snapshot.
         event_subject = body["subject"]
-        old_subject = subject if old == cid else bodies[old]["subject"]
+        old_subject = subject if old in claim_targets else bodies[old]["subject"]
         scope, desired = event_subject["scope"], subject["scope"]
         if event == "challenge" and scope["domain"] != desired["domain"]:
             reasons.add("out_of_scope_counterevidence_ignored")
             continue
-        if event_subject["id"] != old_subject["id"] or scope != old_subject["scope"]:
+        inherited_claim_challenge = (
+            event == "challenge" and old in parent_claim_ids
+            and event_subject["id"] == subject["id"]
+            and scope["domain"] == desired["domain"]
+            and scope["environment"] == desired["environment"]
+            and quantifier_narrower_or_equal(desired["quantifier"], scope["quantifier"])
+        )
+        if not inherited_claim_challenge and (event_subject["id"] != old_subject["id"] or scope != old_subject["scope"]):
             reasons.add("incompatible_change_scope")
             continue
         if rid in inactive and not (shift_target and inactive[rid] == "stale_snapshot"):
@@ -942,8 +1089,8 @@ def _events(bodies: Mapping[str, dict], admissible: frozenset[str], inactive: di
         if event == "challenge":
             if (event_subject["snapshot"] == old_subject["snapshot"]
                     and (shift_target or old_subject["snapshot"] == subject["snapshot"])
-                    and (old == cid or old in challengeable)):
-                challenges[old].add(rid)
+                    and (old in claim_targets or old in challengeable)):
+                challenges[cid if old in parent_claim_ids else old].add(rid)
             else:
                 reasons.add("change_target_not_applicable")
         elif event == "revoke":
@@ -959,7 +1106,7 @@ def _events(bodies: Mapping[str, dict], admissible: frozenset[str], inactive: di
                 replacements[old].add(rid)
             else:
                 reasons.add("incompatible_replacement")
-    return challenges, revocations, replacements, undecided
+    return challenges, revocations, replacements, undecided, undecided_cycles
 
 
 def _prior(ledger: Ledger | None, claim_id: str) -> list[dict]:
@@ -1056,11 +1203,265 @@ def admit_dossier(receipt_entries: list[dict], trust: TrustPolicy, *, artifacts_
     )
 
 
+def _human_sentence(predicate: str, subject: dict, obligations: Iterable[str] = ()) -> str:
+    scope = subject["scope"]
+    snap = subject["snapshot"]
+    short_snap = snap.rsplit(":", 1)[-1][:10]
+    obs = ", ".join(sorted(set(obligations)))
+    tail = f" ({obs})" if obs else ""
+    return (f"{predicate} on {subject['id']}@{short_snap} "
+            f"[{scope['domain']} / {scope['environment']} / {scope['quantifier']}]{tail}")
+
+
+def _compute_first_gap(
+    *, decision: str, reasons: set[str], opened: set[str], subject: dict, policy: dict,
+    bodies: Mapping[str, dict], admissible: frozenset[str], relevant: set[str],
+    votes: Mapping[str, tuple[str | None, str | None]], accepted: set[str],
+    roots: Mapping[str, frozenset[str]], negative: set[str], notices: set[str],
+    invalidated: set[str], verified_alternatives: list[dict],
+    plan_completeness: dict | None = None,
+    undecided: set[str] | None = None,
+    undecided_cycles: list[dict] | None = None,
+) -> dict | None:
+    if decision == "allow":
+        return None
+    if negative:
+        rid = min(negative)
+        ob, code = votes[rid]
+        return {"code": code or "obligation_failed",
+                "summary": f"{ob or 'obligation'} refuted by {rid[:19]}… ({code or 'failed'})",
+                "detail": {"receipt_id": rid, "obligation": ob}}
+    if undecided_cycles:
+        primary = undecided_cycles[0]
+        chain_short = " -> ".join(f"{rid[:19]}…" for rid in primary["attack_chain"])
+        return {
+            "code": "change_cycle_undecided",
+            "summary": f"undecided revocation cycle: {chain_short}",
+            "detail": {
+                "cycle_nodes": primary["cycle_nodes"],
+                "attack_chain": primary["attack_chain"],
+                "attack_edges": primary["attack_edges"],
+                "undecided_events": sorted(undecided or ()),
+                "cycles": undecided_cycles,
+            },
+        }
+    if notices:
+        rid = min(notices)
+        return {"code": "unresolved_counterevidence",
+                "summary": f"contested by {rid[:19]}…",
+                "detail": {"receipt_id": rid}}
+    if "missing_mandate" in reasons:
+        return {"code": "missing_mandate",
+                "summary": "epistemic verdict only; external owner mandate required",
+                "detail": {}}
+    # Per-case ID gaps (v1 required_case_ids and v2 required_passed/collected_case_ids).
+    for reason_code, policy_key, body_key in (
+        ("missing_required_passed_case_ids", "required_passed_case_ids", "passed_case_ids"),
+        ("missing_required_case_ids", "required_case_ids", None),
+        ("missing_required_collected_case_ids", "required_collected_case_ids", "collected_case_ids"),
+    ):
+        if reason_code in reasons:
+            req_map = policy.get(policy_key, {})
+            for ob in sorted(opened or set(req_map)):
+                wanted_ids = req_map.get(ob) or ()
+                if not wanted_ids:
+                    continue
+                best_missing = list(wanted_ids)
+                for rid in sorted(relevant & admissible):
+                    if votes[rid][0] != ob:
+                        continue
+                    res = bodies[rid]["result"]
+                    if body_key is not None:
+                        have = set(res.get(body_key) or ())
+                    elif bodies[rid]["profile"] == TEST_RUN_V2_PROFILE:
+                        have = set(res.get("passed_case_ids") or ())
+                    else:
+                        have = set(res.get("case_ids") or ())
+                    missing = [cid for cid in wanted_ids if cid not in have]
+                    if len(missing) < len(best_missing):
+                        best_missing = missing
+                if best_missing:
+                    listed = ", ".join(best_missing[:3]) + (f" (+{len(best_missing) - 3})" if len(best_missing) > 3 else "")
+                    return {
+                        "code": reason_code,
+                        "summary": f"missing passed case(s) in {ob}: {listed}",
+                        "detail": {"obligation": ob, "missing_case_ids": best_missing},
+                    }
+    if "insufficient_executed_tests" in reasons or "insufficient_collected_tests" in reasons:
+        code = "insufficient_executed_tests" if "insufficient_executed_tests" in reasons else "insufficient_collected_tests"
+        key = "min_distinct_executed" if code == "insufficient_executed_tests" else "min_collected"
+        field = "executed" if code == "insufficient_executed_tests" else "collected"
+        for ob, floor in sorted(policy.get(key, {}).items()):
+            observed = max((bodies[rid]["result"].get(field, 0) for rid in relevant & admissible
+                            if votes[rid][0] == ob), default=0)
+            if observed < floor:
+                return {"code": code, "summary": f"{ob}: observed {observed}/{floor} {field} tests",
+                        "detail": {"obligation": ob, "observed": observed, "required": floor}}
+    for code, field in (("build_profile_mismatch", "build_profile"), ("build_digest_mismatch", "build_digest")):
+        if code in reasons:
+            expected = policy.get("required_" + field)
+            observed = next((bodies[rid]["result"].get(field) for rid in sorted(relevant & admissible)), None)
+            return {"code": code,
+                    "summary": f"{field} mismatch: expected {expected}, observed {observed or 'none'}",
+                    "detail": {"expected": expected, "observed": observed}}
+    if "build_join_mismatch" in reasons:
+        joined = ", ".join(policy.get("same_build_obligations", ()))
+        return {"code": "build_join_mismatch",
+                "summary": f"obligations [{joined}] do not share a bound build digest",
+                "detail": {"same_build_obligations": list(policy.get("same_build_obligations", ()))}}
+    if "plan_cases_missing" in reasons and isinstance(plan_completeness, dict) and plan_completeness.get("missing_cases"):
+        missing = plan_completeness["missing_cases"]
+        listed = ", ".join(missing[:3]) + (f" (+{len(missing) - 3})" if len(missing) > 3 else "")
+        return {"code": "plan_cases_missing",
+                "summary": f"expected plan case(s) have no terminal outcome: {listed}",
+                "detail": {"missing_cases": missing}}
+    if ("missing_expected_groups" in reasons and isinstance(plan_completeness, dict)
+            and plan_completeness.get("missing_expected_groups")):
+        missing_groups = plan_completeness["missing_expected_groups"]
+        listed = ", ".join(missing_groups[:3]) + (f" (+{len(missing_groups) - 3})" if len(missing_groups) > 3 else "")
+        return {"code": "missing_expected_groups",
+                "summary": f"expected plan group(s) not executed: {listed}",
+                "detail": {"missing_expected_groups": missing_groups}}
+    if "missing_execution_plan" in reasons:
+        return {"code": "missing_execution_plan",
+                "summary": "policy requires an authenticated pre-execution plan (ci.execution_plan@1)",
+                "detail": {}}
+    if "plan_binding_mismatch" in reasons:
+        return {"code": "plan_binding_mismatch",
+                "summary": "test run is not bound to an earlier authenticated execution plan",
+                "detail": {}}
+    if "missing_execution_identity" in reasons:
+        return {"code": "missing_execution_identity",
+                "summary": "attested_replication requires execution_identity on supporting ci.test_run@2 receipts",
+                "detail": {}}
+    if "missing_oracle_identity" in reasons:
+        return {"code": "missing_oracle_identity",
+                "summary": "require_distinct_oracles requires oracle_id on supporting ci.test_run@2 receipts",
+                "detail": {}}
+    if "scope_escalation" in reasons and verified_alternatives and not accepted:
+        req = subject["scope"]
+        alt_q = verified_alternatives[0]["subject"]["scope"]["quantifier"]
+        return {"code": "scope_escalation",
+                "summary": f"evidence does not cover {req['environment']}/{req['quantifier']}; verified narrower: {alt_q}",
+                "detail": {"requested_scope": dict(req), "verified_quantifier": alt_q}}
+    if "insufficient_independent_origins" in reasons:
+        have_origins = sorted({o for rid in accepted for o in roots.get(rid, ())})
+        need = policy["min_independent_origins"]
+        have_str = ", ".join(have_origins) if have_origins else "none"
+        return {"code": "insufficient_independent_origins",
+                "summary": f"{len(have_origins)}/{need} independent origins (have: {have_str})",
+                "detail": {"have_origins": have_origins, "required": need}}
+    if "scope_escalation" in reasons:
+        req = subject["scope"]
+        alt_note = (f"; verified narrower: {verified_alternatives[0]['subject']['scope']['quantifier']}"
+                    if verified_alternatives else "")
+        return {"code": "scope_escalation",
+                "summary": f"evidence does not cover {req['environment']}/{req['quantifier']}{alt_note}",
+                "detail": {"requested_scope": dict(req)}}
+    if "profile_quantifier_unsupported" in reasons:
+        req_q = subject["scope"]["quantifier"]
+        return {"code": "profile_quantifier_unsupported",
+                "summary": f"profile cannot positively establish quantifier '{req_q}'",
+                "detail": {"quantifier": req_q}}
+    if "expired_evidence" in reasons and invalidated:
+        rid = min(invalidated)
+        until = bodies[rid].get("valid_until")
+        return {"code": "expired_evidence",
+                "summary": f"receipt {rid[:19]}… expired at {until}",
+                "detail": {"receipt_id": rid, "valid_until": until}}
+    for code in ("stale_snapshot", "sarif_revision_mismatch", "tests_skipped_or_not_run",
+                 "flaky_tests_present", "unknown_test_outcomes_present",
+                 "distribution_shift_exceeded", "missing_shift_audit",
+                 "release_tag_not_immutable", "provenance_policy_mismatch",
+                 "unpinned_policy", "policy_digest_mismatch"):
+        if code in reasons:
+            return {"code": code, "summary": code.replace("_", " "), "detail": {}}
+    if opened:
+        first_ob = min(opened)
+        return {"code": "missing_required_obligation",
+                "summary": f"no authenticated in-scope evidence for {first_ob}",
+                "detail": {"obligation": first_ob}}
+    if reasons:
+        code = min(reasons)
+        return {"code": code, "summary": code.replace("_", " "), "detail": {}}
+    return None
+
+
+_QUANTIFIER_ORDER_CANDIDATES = ("bounded", "statistical", "tested_cases", "single")
+
+
+def _evaluate_verified_alternatives(
+    dossier: AdmittedDossier, claim: dict, cid: str, policy: dict, policy_bytes: bytes,
+    trust: TrustPolicy, now: str, *, as_of_arg: str | None, ledger: Ledger | None,
+    max_candidates: int = 8,
+) -> tuple[list[dict], bool]:
+    """Re-evaluate strictly narrower comparable quantifier scopes and keep verified undominated allows."""
+    from .epistemic import check_verdict_certificate
+
+    pid = sha256_bytes(policy_bytes)
+    if (trust.pinned_policy_digest != pid or policy["predicate"] != claim["predicate"]
+            or policy["required_status"] != "established"):
+        return [], True
+    req_q = claim["subject"]["scope"]["quantifier"]
+    candidates = [
+        q for q in _QUANTIFIER_ORDER_CANDIDATES
+        if q != req_q and quantifier_narrower_or_equal(q, req_q)
+    ]
+    if not candidates:
+        return [], True
+    search_complete = len(candidates) <= max_candidates
+    active_bodies = {rid: dossier.bodies[rid] for rid in dossier.admissible}
+    verified_rows: list[dict] = []
+    for cand_q in candidates[:max_candidates]:
+        cand_claim = deepcopy(claim)
+        cand_claim["subject"]["scope"]["quantifier"] = cand_q
+        cand_bytes = jcs_bytes(cand_claim)
+        cand_res = judge_dossier(
+            dossier, cand_bytes, policy_bytes, trust, as_of=as_of_arg, ledger=ledger,
+            include_horizon=False, include_core=False, include_alternatives=False,
+            _parent_claim_ids=frozenset({cid}),
+        )
+        if cand_res["decision"] != "allow":
+            continue
+        ok, _ = check_verdict_certificate(
+            cand_res, active_bodies, policy, trust, now, policy_bytes=policy_bytes,
+        )
+        if not ok:
+            continue
+        cand_subject = cand_res["verdict"]["subject"]
+        verified_rows.append({
+            "subject": deepcopy(cand_subject),
+            "decision": "allow",
+            "certificate_verified": True,
+            "verdict_id": cand_res["verdict_id"],
+            "narrowed_claim": cand_res["narrowed_claim"],
+            "sentence": _human_sentence(claim["predicate"], cand_subject, cand_res["required_obligations"]),
+            "supports": list(cand_res["supports"]),
+            "independence_witness": list(cand_res["independence_witness"]),
+            "obligations": list(cand_res["required_obligations"]),
+            "limitations": list(cand_res["verdict"]["limitations"]),
+            "action_authority": "none",
+        })
+    inclusion = policy["allow_scope_inclusion"]
+    undominated = [
+        row for row in verified_rows
+        if not any(
+            other is not row and _scope_covers(other["subject"]["scope"], row["subject"]["scope"], inclusion)
+            for other in verified_rows
+        )
+    ]
+    undominated.sort(key=lambda row: jcs_bytes(row["subject"]))
+    return undominated, search_complete
+
+
 def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: bytes, trust: TrustPolicy,
                   *, as_of: str | None = None, ledger: Ledger | None = None, include_horizon: bool = True,
-                  include_core: bool = True) -> dict:
+                  include_core: bool = True, include_alternatives: bool = True,
+                  max_alternative_candidates: int = 8,
+                  _parent_claim_ids: frozenset[str] = frozenset()) -> dict:
     """Judge already verified evidence without I/O. Re-admit when trust changes."""
     claim, policy, now = _inputs(claim_bytes, policy_bytes, as_of)
+    clock_mode = "historical_replay" if as_of is None else "caller_pinned"
     if trust != dossier._trust:
         raise ValueError("dossier was admitted under a different trust policy")
     cid, pid = sha256_bytes(claim_bytes), sha256_bytes(policy_bytes)
@@ -1086,12 +1487,14 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
             inactive[rid] = "stale_snapshot"
 
     votes = {rid: _vote(body, max_skipped=policy.get("max_skipped", 0),
-                        quantifier=subject["scope"]["quantifier"]) if body["profile"] in KNOWN_PROFILES else (None, None)
+                        quantifier=subject["scope"]["quantifier"],
+                        retry_policy=policy.get("retry_policy", "forbid"))
+             if body["profile"] in KNOWN_PROFILES else (None, None)
              for rid, body in bodies.items()}
-    replays = {rid for rid in admissible if bodies[rid]["profile"] == _COUNTERGREEN
+    replays = {rid for rid in admissible if bodies[rid]["profile"] in _COUNTERGREEN_PROFILES
                and bodies[rid]["subject"]["id"] == subject["id"]}
     unverified_replays = {rid for rid, body in bodies.items()
-                          if body["profile"] == _COUNTERGREEN and body["subject"]["id"] == subject["id"]
+                          if body["profile"] in _COUNTERGREEN_PROFILES and body["subject"]["id"] == subject["id"]
                           and not _COUNTERGREEN_UNVERIFIED.isdisjoint(body["limitations"])}
     applicability = policy.get("applicability") if trust.pinned_policy_digest == pid else None
     scoped_shifts: set[str] = set()
@@ -1115,8 +1518,9 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                                    inclusion and bodies[rid]["profile"] not in _EXACT_PROFILE_PREDICATES)}
     ancestors = _ancestors(relevant, bodies, lineage_only=True)
     challengeable = ancestors | (scoped_shifts & admissible)
-    challenges, revoked, replaced, undecided = _events(
-        bodies, admissible, inactive, subject, cid, challengeable | replays, challengeable, reasons)
+    challenges, revoked, replaced, undecided, undecided_cycles = _events(
+        bodies, admissible, inactive, subject, cid, challengeable | replays, challengeable, reasons,
+        parent_claim_ids=_parent_claim_ids)
     contested_targets = set(challenges)
     inactive.update({rid: "superseded_support" for rid in replaced})
     inactive.update({rid: "revoked_support" for rid in revoked})
@@ -1133,7 +1537,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
             if rid in admissible:
                 reasons.add("riskweir_scope_mismatch")
             continue
-        if body["profile"] == KEELPIN_PROFILE and not _same_environment(scope, subject["scope"]):
+        if body["profile"] in KEELPIN_PROFILES and not _same_environment(scope, subject["scope"]):
             continue
         if (rid in admissible and scope["domain"] == subject["scope"]["domain"]
                 and (rejection := _build_policy_rejection(body, policy, obligation, positive=vote == "supports"))):
@@ -1152,9 +1556,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
             continue
         covers = rid in full_scope
         if vote == "supports":
-            allowed = profiles.get(obligation)
-            if allowed is None and predicate == "tests_passed":
-                allowed = {"ci.test_run@1", "drift.gate@1"}
+            allowed = allowed_profiles_for_obligation(predicate, obligation, policy)
             if allowed is not None and body["profile"] not in allowed:
                 if rid in admissible:
                     reasons.add("profile_not_allowed_for_obligation")
@@ -1174,8 +1576,14 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         elif rid not in contested_targets and cid not in contested_targets:
             if vote == "supports":
                 if (body["profile"] == "drift.gate@1" and body["result"].get("scope_restricted") is True
-                        and subject["scope"]["quantifier"] == "universal"):
+                        and (subject["scope"]["quantifier"] == "universal"
+                             or scope["quantifier"] == "universal")):
                     reasons.add("drift_scope_restricted")
+                    diagnostics_qualified.add(rid)
+                elif not profile_supports_quantifier(
+                    body, subject["scope"]["quantifier"] if covers else scope["quantifier"]
+                ):
+                    reasons.add("profile_quantifier_unsupported")
                     diagnostics_qualified.add(rid)
                 elif covers:
                     positive.add(rid)
@@ -1183,10 +1591,12 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                     narrow.add(rid)
             elif vote in {"bound_not_verified", "missing_proof", "gate_not_green",
                           "waived_obligation_not_proof", "tests_skipped_or_not_run",
+                          "unknown_test_outcomes_present", "flaky_tests_present",
                           "challenge_not_established", "tombstone_not_compliant",
                           "sarif_revision_mismatch", "stale_snapshot", "gh_actions_jobs_skipped",
                           "provenance_not_test_or_drift_proof",
                           "keelpin_incomplete", "keelpin_not_verified", "baseline_not_demonstrated",
+                          "keelpin_scope_incomplete", "keelpin_variant_unconfirmed", "keelpin_activation_unconfirmed",
                           "unattributable_consumer_change", "riskweir_continue", "riskweir_unanchored_crossing"}:
                 reasons.add(vote)
                 if covers:
@@ -1198,7 +1608,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                 else:
                     narrow_conflicts.add(rid)
                     reasons.add("narrow_counterexample_conflict")
-                    if body["profile"] == KEELPIN_PROFILE:
+                    if body["profile"] in KEELPIN_PROFILES:
                         reasons.add("scope_escalation")
 
     def obligations(group: Iterable[str]) -> set[str]:
@@ -1216,14 +1626,24 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
     if missing_shift:
         shift_reasons.add("missing_shift_audit")
     per_obligation = policy.get("require_independence_per_obligation") is True
+    independence_mode = policy.get("independence_mode", "declared_roots")
+    require_distinct_oracles = policy.get("require_distinct_oracles", False) is True
+    effective_roots, rep_problems = replication_roots(
+        accepted, bodies, roots, mode=independence_mode, require_distinct_oracles=require_distinct_oracles,
+    )
+    if rep_problems:
+        reasons.update(rep_problems)
+    if independence_mode == "attested_replication":
+        accepted = {rid for rid in accepted if rid in effective_roots}
+    packing_roots = effective_roots if independence_mode == "attested_replication" else roots
 
     def pack(group: set[str], obligations_to_pack: set[str]) -> list[IndependencePacking]:
         if not per_obligation:
-            return [pack_independent_supports(group, roots, minimum)]
+            return [pack_independent_supports(group, packing_roots, minimum)]
         by_obligation: dict[str, set[str]] = defaultdict(set)
         for rid in group:
             by_obligation[votes[rid][0]].add(rid)
-        return [pack_independent_supports(by_obligation[obligation], roots, minimum)
+        return [pack_independent_supports(by_obligation[obligation], packing_roots, minimum)
                 for obligation in sorted(obligations_to_pack)]
 
     packings = None
@@ -1251,6 +1671,35 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                             if per_obligation else list(packings[0].witness))
     inconclusive = any(packing.inconclusive for packing in packings)
     independent = not inconclusive and all(packing.satisfied for packing in packings)
+
+    # Prospective execution plan completeness (opt-in enforcement via require_execution_plan).
+    plan_rids = {
+        rid for rid in admissible
+        if bodies[rid]["profile"] == EXECUTION_PLAN_PROFILE
+        and rid not in inactive and rid not in contested_targets
+        and bodies[rid]["subject"]["id"] == subject["id"]
+        and bodies[rid]["subject"]["snapshot"] == subject["snapshot"]
+        and bodies[rid]["subject"]["scope"]["domain"] == subject["scope"]["domain"]
+        and bodies[rid]["subject"]["scope"]["environment"] == subject["scope"]["environment"]
+        and frozenset(bodies[rid]["origins"]) <= trust.trusted_origins
+    }
+    plan_completeness = evaluate_plan_completeness(plan_rids, accepted, bodies, obligation_map, required)
+    plan_qualified = set(plan_completeness["plan_receipt_ids"])
+    plan_blocking = False
+    if policy.get("require_execution_plan") is True:
+        if plan_completeness["status"] == "not_provided":
+            reasons.add("missing_execution_plan")
+            plan_blocking = True
+        elif plan_completeness["unbound_obligations"]:
+            reasons.add("plan_binding_mismatch")
+            plan_blocking = True
+        else:
+            if plan_completeness["missing_cases"]:
+                reasons.add("plan_cases_missing")
+                plan_blocking = True
+            if plan_completeness["missing_expected_groups"]:
+                reasons.add("missing_expected_groups")
+                plan_blocking = True
     # Keep narrow observations bundled at their own scope; they never close
     # an obligation at the requested scope.
     narrower: dict[bytes, set[str]] = defaultdict(set)
@@ -1307,8 +1756,14 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         # Losing current justification is not falsity or a current partial seal.
         pass
     elif not opened and independent:
-        status = "established"
-        reasons.add("requirements_met")
+        if plan_blocking:
+            status = "partial" if accepted else "unresolved"
+        elif not has_constitutive_support(predicate, (bodies[rid]["profile"] for rid in accepted)):
+            status = "partial" if accepted else "unresolved"
+            reasons.add("missing_constitutive_test_evidence")
+        else:
+            status = "established"
+            reasons.add("requirements_met")
     elif alternative:
         status = "partial"
         reasons.add("scope_escalation")
@@ -1332,7 +1787,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
     if "as_of_precedes_evidence" in reasons and status not in {"refuted", "contested"}:
         status = "unresolved"
         reasons.discard("requirements_met")
-    core = (compute_load_bearing_core(accepted, obligation_map, roots, required, minimum,
+    core = (compute_load_bearing_core(accepted, obligation_map, packing_roots, required, minimum,
                                       per_obligation=per_obligation)
             if include_core and status == "established" else None)
     if status == "established" and claim.get("requested_authority") is not None:
@@ -1345,7 +1800,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
     validity = "stale" if stale else "current"
     notices = replay_conflicts.union(narrow_conflicts, shift_exceeded, undecided, *challenges.values())
     shift_qualified = shift_within | shift_diagnostics
-    qualified = invalidated | (positive - cited) | diagnostics_qualified | replay_diagnostics | shift_qualified
+    qualified = invalidated | (positive - cited) | diagnostics_qualified | replay_diagnostics | shift_qualified | plan_qualified
     links = sorted((rel, rid) for rel, group in (
         ("supports", cited), ("contradicts", negative | notices), ("qualifies", qualified),
         ("revokes", revoke_ids), ("supersedes", replace_ids | shift_replace_ids)) for rid in group)
@@ -1357,6 +1812,10 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         if field == "limitations":
             if (shift_exceeded | shift_qualified) & admissible:
                 notes.add(SHIFT_COVERAGE_LIMITATION)
+            notes.update(common_cause_disclosures(cited, bodies, roots))
+            if plan_completeness["excluded_cases"]:
+                notes.add("plan_authorized_exclusions: "
+                          + ", ".join(item["case_id"] for item in plan_completeness["excluded_cases"]))
             for rid in used:
                 body = bodies[rid]
                 if limitation := _DRIFT_DOMAIN_LIMITATIONS.get(body["profile"]):
@@ -1364,6 +1823,11 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                 if rid in cited and body["profile"] == "ci.test_run@1":
                     if skipped := _skipped_tests(body["result"]):
                         notes.add(f"skipped: {skipped}")
+                elif rid in cited and body["profile"] == TEST_RUN_V2_PROFILE:
+                    res = body["result"]
+                    for key in ("skipped", "flaky", "unknown"):
+                        if res.get(key):
+                            notes.add(f"{key}: {res[key]}")
                 if rid in admissible and body["profile"] == "drift.gate@1":
                     res = body["result"]
                     if res.get("scope_restricted") is True:
@@ -1371,7 +1835,7 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                     for key in ("waivers", "unverified_surface", "warnings"):
                         if res.get(key):
                             notes.add(f"drift.{key}: {', '.join(res[key])}")
-                if rid in admissible and body["profile"] == KEELPIN_PROFILE:
+                if rid in admissible and body["profile"] in KEELPIN_PROFILES:
                     notes.update(body["result"]["material_limits"])
         return sorted(notes)
 
@@ -1395,10 +1859,26 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
     if not rescued and (invalidated or status in {"refuted", "contested"}):
         review.update(claim.get("dependent_decisions", []))
         review.update(_decisions(ledger, {entry["id"] for entry in _prior(ledger, claim["claim_id"])}))
+    decision = {"refuted": "deny", "established": "allow"}.get(status, "defer")
+    if include_alternatives and decision != "allow":
+        verified_alternatives, alternatives_search_complete = _evaluate_verified_alternatives(
+            dossier, claim, cid, policy, policy_bytes, trust, now,
+            as_of_arg=as_of, ledger=ledger, max_candidates=max_alternative_candidates,
+        )
+    else:
+        verified_alternatives, alternatives_search_complete = [], True
+    first_gap = _compute_first_gap(
+        decision=decision, reasons=reasons, opened=opened, subject=subject, policy=policy,
+        bodies=bodies, admissible=admissible, relevant=relevant, votes=votes, accepted=accepted,
+        roots=roots, negative=negative, notices=notices, invalidated=invalidated,
+        verified_alternatives=verified_alternatives, plan_completeness=plan_completeness,
+        undecided=undecided, undecided_cycles=undecided_cycles,
+    )
     out = dict(
         claim_id=claim["claim_id"], case_id=claim.get("case_id"),
-        decision={"refuted": "deny", "established": "allow"}.get(status, "defer"),
+        decision=decision,
         status=status, validity=validity, narrowed_claim=narrowed, action_authority="none",
+        as_of=now, clock_mode=clock_mode,
         reasons=sorted(reasons, key=lambda reason: (reason != "missing_mandate", reason)),
         open_obligations=sorted(opened), supports=sorted(cited), invalidated_supports=sorted(invalidated),
         advisory=list(dossier.advisory), quarantined=list(dossier.quarantined),
@@ -1408,9 +1888,14 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
         required_obligations=sorted(required),
         applicability_population=applicability["population"] if applicability is not None else None,
         independence_witness=independence_witness, undominated_alternatives=alternatives,
+        verified_alternatives=verified_alternatives,
+        alternatives_search_complete=alternatives_search_complete,
+        first_gap=first_gap,
+        plan_completeness=plan_completeness,
+        undecided_cycles=undecided_cycles,
         core_receipts=list(core.core_receipts) if core else [],
         critical_receipts=list(core.critical_receipts) if core else [],
-        critical_origins=list(core.critical_origins) if core else [],
+        critical_origins=[o for o in core.critical_origins if not o.startswith(("exec:", "oracle:"))] if core else [],
         key_ids=keys, verdict_id=evidence_id(verdict), verdict=verdict,
         re_review_required=sorted(review), rescued=rescued, history_intact=True,
         history_verified=ledger is not None and ledger.history_verified,
@@ -1418,28 +1903,52 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
     if predicate == RISKWEIR_PREDICATE:
         out["owner_decision"] = None
     if include_horizon:
-        out["stable_until"], out["next_state"] = compute_stability_horizon(
+        horizons = _compute_horizons(
             dossier, claim_bytes, policy_bytes, trust, as_of=now, ledger=ledger, current_result=out)
+        out.update(horizons)
     return out
 
 
-def compute_stability_horizon(
+def _compute_horizons(
     dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: bytes, trust: TrustPolicy, *,
     as_of: str | None = None, ledger: Ledger | None = None, current_result: dict | None = None,
-) -> tuple[str | None, dict | None]:
-    """Return the first receipt timestamp at which the adjudicated state changes."""
+    include_secondary: bool = True,
+) -> dict:
+    """Compute verdict, verified-claim, and support/resilience stability horizons in one pass."""
     claim, _, as_of = _inputs(claim_bytes, policy_bytes, as_of)
     if trust != dossier._trust:
         raise ValueError("dossier was admitted under a different trust policy")
 
-    def signature(result: dict) -> tuple:
+    def verdict_sig(result: dict) -> tuple:
         seal = result["verdict"]["result"]
         return result["decision"], seal["status"], seal["validity"], tuple(result["open_obligations"])
 
+    def claim_sig(result: dict) -> tuple:
+        verified = tuple(
+            (jcs_bytes(row["subject"]).decode("utf-8"), tuple(row["limitations"]))
+            for row in result.get("verified_alternatives", ())
+        )
+        return (
+            result["decision"],
+            jcs_bytes(result["verdict"]["subject"]).decode("utf-8"),
+            verified,
+        )
+
+    def resilience_sig(result: dict) -> tuple:
+        return (
+            tuple(result["supports"]),
+            tuple(result["critical_origins"]),
+            tuple(result["critical_receipts"]),
+        )
+
     if current_result is None:
         current_result = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=as_of,
-                                       ledger=ledger, include_horizon=False, include_core=False)
-    baseline = signature(current_result)
+                                       ledger=ledger, include_horizon=False,
+                                       include_core=include_secondary,
+                                       include_alternatives=include_secondary)
+    base_v = verdict_sig(current_result)
+    base_c = claim_sig(current_result)
+    base_r = resilience_sig(current_result)
     bodies = dossier.bodies
     sid = claim["subject"]["id"]
     influence = _ancestors((rid for rid, body in bodies.items() if body["subject"]["id"] == sid),
@@ -1450,7 +1959,7 @@ def compute_stability_horizon(
                       if bodies[rid]["subject"]["id"] != sid}
     targeters: dict[str, set[str]] = defaultdict(set)
     for rid, body in bodies.items():
-        if body["profile"] in {_CHANGE, _COUNTERGREEN}:
+        if body["profile"] == _CHANGE or body["profile"] in _COUNTERGREEN_PROFILES:
             for dep in body["deps"]:
                 targeters[dep["ref"]].add(rid)
             if body["profile"] == _CHANGE and foreign_scopes and jcs_bytes(body["subject"]) in foreign_scopes:
@@ -1465,14 +1974,73 @@ def compute_stability_horizon(
     influence = _ancestors(influence, bodies)
     breakpoints = {t for rid in influence for t in (bodies[rid]["observed_at"], bodies[rid]["valid_until"])
                    if t is not None and t > as_of}
+
+    stable_until, next_state = None, None
+    claim_stable_until, claim_next_change = None, None
+    resilience_stable_until, resilience_next_change = None, None
     for at in sorted(breakpoints):
-        future = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=at,
-                              ledger=ledger, include_horizon=False, include_core=False)
-        if signature(future) != baseline:
-            return at, dict(at=at, decision=future["decision"], status=future["status"],
-                            validity=future["validity"], open_obligations=future["open_obligations"],
-                            reasons=future["reasons"])
-    return None, None
+        need_core = include_secondary and resilience_stable_until is None
+        need_alts = include_secondary and claim_stable_until is None
+        future = judge_dossier(
+            dossier, claim_bytes, policy_bytes, trust, as_of=at, ledger=ledger,
+            include_horizon=False, include_core=need_core, include_alternatives=need_alts,
+        )
+        if stable_until is None and verdict_sig(future) != base_v:
+            stable_until = at
+            next_state = dict(at=at, decision=future["decision"], status=future["status"],
+                              validity=future["validity"], open_obligations=future["open_obligations"],
+                              reasons=future["reasons"])
+        if need_alts and claim_sig(future) != base_c:
+            claim_stable_until = at
+            claim_next_change = {
+                "at": at,
+                "decision": future["decision"],
+                "verified_scopes": [row["subject"]["scope"] for row in future["verified_alternatives"]],
+                "narrowed_claim": future["narrowed_claim"],
+            }
+        if need_core and resilience_sig(future) != base_r:
+            resilience_stable_until = at
+            spof_onset = bool(set(future["critical_origins"]) - set(current_result["critical_origins"])
+                              or set(future["critical_receipts"]) - set(current_result["critical_receipts"]))
+            resilience_next_change = {
+                "at": at,
+                "supports_count": len(future["supports"]),
+                "critical_origins": future["critical_origins"],
+                "critical_receipts": future["critical_receipts"],
+                "spof_onset": spof_onset,
+            }
+        if stable_until is not None and (
+            not include_secondary or (claim_stable_until is not None and resilience_stable_until is not None)
+        ):
+            break
+
+    candidates: list[tuple[str, str]] = []
+    if stable_until is not None:
+        candidates.append((stable_until, "verdict_change"))
+    if claim_stable_until is not None:
+        candidates.append((claim_stable_until, "claim_narrowed"))
+    if resilience_stable_until is not None:
+        kind = "spof_onset" if (resilience_next_change and resilience_next_change["spof_onset"]) else "support_change"
+        candidates.append((resilience_stable_until, kind))
+    review_by, review_by_reason = min(candidates, key=lambda item: item[0]) if candidates else (None, None)
+    return {
+        "stable_until": stable_until, "next_state": next_state,
+        "claim_stable_until": claim_stable_until, "claim_next_change": claim_next_change,
+        "resilience_stable_until": resilience_stable_until, "resilience_next_change": resilience_next_change,
+        "review_by": review_by, "review_by_reason": review_by_reason,
+    }
+
+
+def compute_stability_horizon(
+    dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: bytes, trust: TrustPolicy, *,
+    as_of: str | None = None, ledger: Ledger | None = None, current_result: dict | None = None,
+) -> tuple[str | None, dict | None]:
+    """Return the first receipt timestamp at which the adjudicated state changes."""
+    horizons = _compute_horizons(
+        dossier, claim_bytes, policy_bytes, trust, as_of=as_of, ledger=ledger,
+        current_result=current_result, include_secondary=False,
+    )
+    return horizons["stable_until"], horizons["next_state"]
 
 
 def _evaluate(claim_bytes: bytes, receipt_entries: list[dict], policy_bytes: bytes, trust: TrustPolicy,
@@ -1484,16 +2052,19 @@ def _evaluate(claim_bytes: bytes, receipt_entries: list[dict], policy_bytes: byt
     dossier = admit_dossier(receipt_entries, trust, artifacts_dir=artifacts_dir, sigs_dir=sigs_dir,
                             ssh_keygen_path=ssh_keygen_path, allow_runner_attested=allow_runner_attested,
                             ledger=ledger, max_workers=max_workers)
-    result = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=now, ledger=ledger)
-    if verify_certificate:
-        from .epistemic import check_verdict_certificate
+    result = judge_dossier(dossier, claim_bytes, policy_bytes, trust, as_of=as_of, ledger=ledger)
+    from .epistemic import check_verdict_certificate
 
-        verified, errors = (check_verdict_certificate(result, dossier.bodies, policy, trust, now)
-                            if result["decision"] == "allow" else (None, []))
+    active_bodies = {rid: dossier.bodies[rid] for rid in dossier.admissible}
+    verified, errors = (
+        check_verdict_certificate(result, active_bodies, policy, trust, now, policy_bytes=policy_bytes)
+        if result["decision"] == "allow" else (None, [])
+    )
+    if verify_certificate or verified is False:
         result.update(certificate_verified=verified, certificate_errors=errors, claim_subject=claim["subject"])
-        if verified is False:
-            # Keep the canonical candidate for diagnosis, but never report or append it as an allow.
-            result.update(decision="error", reasons=["certificate_check_failed", *result["reasons"]])
+    if verified is False:
+        # Keep the canonical candidate for diagnosis, but never report or append it as an allow.
+        result.update(decision="error", reasons=["certificate_check_failed", *result["reasons"]])
     return result, list(dossier.stored)
 
 
@@ -1549,7 +2120,7 @@ def replay_from_ledger(ledger_path: Path, claim_bytes: bytes, policy_bytes: byte
                             ssh_keygen_path=ssh_keygen_path,
                             allow_runner_attested=allow_runner_attested, max_workers=max_workers)
     _add_replay_impact(out, stored, ledger, trust, claim_bytes)
-    if append_verdict:
+    if append_verdict and out["decision"] != "error":
         _append_evaluation(ledger_path, ledger, out)
     return out
 
@@ -1678,6 +2249,7 @@ def _defer_guidance(result: dict) -> dict | None:
     })
     return {
         "uncovered_obligations": open_obligations,
+        "first_gap": result.get("first_gap"),
         "options": options,
         "action_authority": "none",
     }
@@ -1689,20 +2261,32 @@ def _handoff_report(result: dict, *, append: bool = False) -> dict:
         mode="shadow_append" if append else "shadow_read_only",
         claim_id=result["claim_id"], predicate=verdict["result"]["predicate"], claim_subject=result["claim_subject"],
         decision=result["decision"], status=verdict["result"]["status"], validity=verdict["result"]["validity"],
+        as_of=result["as_of"], clock_mode=result["clock_mode"],
         narrowed_claim=result["narrowed_claim"], open_obligations=result["open_obligations"],
-        reasons=result["reasons"], limitations=verdict["limitations"], assumptions=verdict["assumptions"],
+        reasons=result["reasons"], first_gap=result.get("first_gap"),
+        limitations=verdict["limitations"], assumptions=verdict["assumptions"],
         supports=result["supports"], supporting_origins=verdict["origins"], references=result["references"],
         certificate_verified=result["certificate_verified"], certificate_errors=result["certificate_errors"],
         advisory=result["advisory"], quarantined=result["quarantined"],
         stable_until=result["stable_until"], next_state=result["next_state"],
+        claim_stable_until=result.get("claim_stable_until"), claim_next_change=result.get("claim_next_change"),
+        resilience_stable_until=result.get("resilience_stable_until"),
+        resilience_next_change=result.get("resilience_next_change"),
+        review_by=result.get("review_by"), review_by_reason=result.get("review_by_reason"),
         independence_witness=result["independence_witness"], core_receipts=result["core_receipts"],
         critical_receipts=result["critical_receipts"], critical_origins=result["critical_origins"],
         undominated_alternatives=result["undominated_alternatives"],
+        verified_alternatives=result.get("verified_alternatives", []),
+        alternatives_search_complete=result.get("alternatives_search_complete", True),
+        plan_completeness=result.get("plan_completeness"),
+        undecided_cycles=result.get("undecided_cycles", []),
         re_review_required=result.get("decisions_needing_review") or result.get("re_review_required", []),
         verdict_id=result["verdict_id"], verdict=verdict, action_authority="none",
         gate_separation=("Shadow report with ledger append" if append else "Read-only shadow report")
                         + "; separate from CI gate, branch protection, and operational release authority.",
     )
+    if "owner_decision" in result:
+        report["owner_decision"] = result["owner_decision"]
     if (guidance := _defer_guidance(result)) is not None:
         report["defer_guidance"] = guidance
     return report

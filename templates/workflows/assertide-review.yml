@@ -1,0 +1,21 @@
+name: Assertide Evidence Review
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pin rad-ox/assertide to a release commit SHA in production.
+      - uses: rad-ox/assertide@main
+        with:
+          case-dir: path/to/dossier
+          format: brief
+          mode: shadow
+          write-summary: "true"

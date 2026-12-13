@@ -119,11 +119,12 @@ class GhAttestationTests(unittest.TestCase):
         required_obligations: list[str] | None = None,
         min_origins: int = 2,
         same_build: bool = True,
+        predicate: str = "tests_passed",
     ) -> Path:
         obligations = required_obligations or ["suite_tests", "build_provenance"]
         policy: dict = {
             "policy_id": "release-policy",
-            "predicate": "tests_passed",
+            "predicate": predicate,
             "required_obligations": obligations,
             "min_independent_origins": min_origins,
             "allow_scope_inclusion": False,
@@ -405,14 +406,17 @@ class GhAttestationTests(unittest.TestCase):
         cfg_step_ok = self.write_trust_config(
             "step-ok.json", require_cli_verified=False,
             required_obligations=["build_provenance"], min_origins=1, same_build=False,
+            predicate="task_completed",
         )
         cfg_cli_req = self.write_trust_config(
             "cli-req.json", require_cli_verified=True,
             required_obligations=["build_provenance"], min_origins=1, same_build=False,
+            predicate="task_completed",
         )
         cfg_wrong_pin = self.write_trust_config(
             "wrong-pin.json", require_cli_verified=False, signer_digest=WRONG_SIGNER_DIGEST,
             required_obligations=["build_provenance"], min_origins=1, same_build=False,
+            predicate="task_completed",
         )
         case = self.work / "step-case"
         self.run_cli(

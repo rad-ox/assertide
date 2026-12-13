@@ -8,23 +8,43 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .envelope import (
-    CHALLENGE_PROFILE, GH_ATTESTATION_PROFILE, TOMBSTONE_PROFILE, is_test_or_drift_obligation,
-    quantifier_covers, validate_envelope, validate_utc,
+    CHALLENGE_PROFILE, EXECUTION_PLAN_PROFILE, GH_ATTESTATION_PROFILE, TEST_RUN_V2_PROFILE, TOMBSTONE_PROFILE,
+    is_test_or_drift_obligation, quantifier_covers, validate_envelope, validate_utc,
 )
-from .jcs import MAX_SAFE_INT, SHA256_PATTERN, jcs_bytes, sha256_bytes
-from .keelpin import PREDICATE as KEELPIN_PREDICATE, PROFILE as KEELPIN_PROFILE, vote as _keelpin_vote
+from .jcs import JCSError, MAX_SAFE_INT, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes
+from .keelpin import (
+    PREDICATE as KEELPIN_PREDICATE, PREDICATE_V2 as KEELPIN_PREDICATE_V2, PROFILE as KEELPIN_PROFILE,
+    PROFILE_V2 as KEELPIN_PROFILE_V2, PROFILES as KEELPIN_PROFILES, vote as _keelpin_vote,
+)
 from .riskweir import PREDICATE as RISKWEIR_PREDICATE, PROFILE as RISKWEIR_PROFILE, vote as _riskweir_vote
 from .trust import TrustPolicy
 
 
 MAX_PACKING_NODES = 100_000
 _LINEAGE = {"derived_from", "supports", "qualifies"}  # Match graph._lineage.
-_CI_RUN_PROFILES = frozenset({"ci.test_run@1", "ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE})
-_EXACT_PROFILE_PREDICATES = {KEELPIN_PROFILE: KEELPIN_PREDICATE, RISKWEIR_PROFILE: RISKWEIR_PREDICATE}
+_TEST_RUN_PROFILES = frozenset({"ci.test_run@1", TEST_RUN_V2_PROFILE})
+_CI_RUN_PROFILES = frozenset({*_TEST_RUN_PROFILES, "ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE})
+_EXACT_PROFILE_PREDICATES = {
+    KEELPIN_PROFILE: KEELPIN_PREDICATE, KEELPIN_PROFILE_V2: KEELPIN_PREDICATE_V2, RISKWEIR_PROFILE: RISKWEIR_PREDICATE,
+}
+_ALL_QUANTIFIERS = frozenset({"single", "tested_cases", "bounded", "statistical", "universal"})
+_BOUNDED_QUANTIFIERS = frozenset({"single", "tested_cases", "bounded"})
+_CASE_QUANTIFIERS = frozenset({"single", "tested_cases"})
+_TEST_PROOF_PROFILES = frozenset({*_TEST_RUN_PROFILES, "drift.gate@1"})
+_FIX_PROOF_PROFILES = frozenset({"ci.fix_check@1", *_TEST_RUN_PROFILES, "drift.gate@1"})
+_CONSTITUTIVE_PROFILES = {
+    "tests_passed": _TEST_PROOF_PROFILES,
+    "fix_verified_for_scope": _FIX_PROOF_PROFILES,
+}
+_RETRY_POLICIES = frozenset({"forbid", "allow_flaky_pass"})
+_INDEPENDENCE_MODES = frozenset({"declared_roots", "attested_replication"})
 _PROTECTED_BUILD_FIELDS = frozenset({
     "required_build_profile", "required_build_digest", "same_build_obligations",
-    "min_collected", "required_case_ids", "max_skipped", "require_immutable_release",
-    "build_provenance_policy",
+    "min_collected", "min_distinct_executed", "required_case_ids",
+    "required_collected_case_ids", "required_passed_case_ids",
+    "max_skipped", "retry_policy", "require_immutable_release",
+    "build_provenance_policy", "require_execution_plan",
+    "independence_mode", "require_distinct_oracles",
 })
 _PROV_REPO = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _PROV_WORKFLOW = re.compile(r"^https://[A-Za-z0-9.-]+/[^/\s]+/[^/\s]+/.+@\S+$")
@@ -43,6 +63,101 @@ def _profile_matches_predicate(profile: str, predicate: str) -> bool:
     if profile in _EXACT_PROFILE_PREDICATES:
         return predicate == _EXACT_PROFILE_PREDICATES[profile]
     return predicate not in _EXACT_PROFILE_PREDICATES.values()
+
+
+def _is_junit_xml_body(body: Mapping[str, object]) -> bool:
+    native = body.get("native")
+    return isinstance(native, list) and any(
+        isinstance(item, dict) and item.get("role") == "report" and item.get("media_type") == "application/xml"
+        for item in native
+    )
+
+
+def profile_capability_quantifiers(
+    profile: str, *, media_type: str | None = None, scope_restricted: bool = False,
+) -> frozenset[str]:
+    """Return the set of quantifiers a profile can positively establish."""
+    if profile in _TEST_RUN_PROFILES:
+        return _CASE_QUANTIFIERS if media_type == "application/xml" else _BOUNDED_QUANTIFIERS
+    if profile == "ci.fix_check@1":
+        return _CASE_QUANTIFIERS
+    if profile in {"ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE, CHALLENGE_PROFILE, TOMBSTONE_PROFILE}:
+        return _BOUNDED_QUANTIFIERS
+    if profile == "drift.gate@1":
+        return _BOUNDED_QUANTIFIERS if scope_restricted else (_BOUNDED_QUANTIFIERS | {"universal"})
+    if profile in KEELPIN_PROFILES:
+        return frozenset({"tested_cases"})
+    if profile == RISKWEIR_PROFILE:
+        return frozenset({"statistical"})
+    if profile == "ci.obligation@1":
+        return _ALL_QUANTIFIERS
+    return frozenset()
+
+
+def profile_positive_quantifiers(body: Mapping[str, object]) -> frozenset[str]:
+    """Derive positive quantifier capability directly from an evidence/1 body."""
+    profile = body.get("profile")
+    if not isinstance(profile, str):
+        return frozenset()
+    media_type = "application/xml" if (profile in _TEST_RUN_PROFILES and _is_junit_xml_body(body)) else None
+    result = body.get("result")
+    scope_restricted = isinstance(result, dict) and result.get("scope_restricted") is True
+    return profile_capability_quantifiers(profile, media_type=media_type, scope_restricted=scope_restricted)
+
+
+def profile_supports_quantifier(body: Mapping[str, object], quantifier: str) -> bool:
+    """Require both the observed receipt quantifier and target quantifier to fit profile capability."""
+    allowed = profile_positive_quantifiers(body)
+    if not allowed:
+        return False
+    subject = body.get("subject")
+    scope = subject.get("scope") if isinstance(subject, dict) else None
+    observed = scope.get("quantifier") if isinstance(scope, dict) else None
+    return observed in allowed and quantifier in allowed
+
+
+def allowed_profiles_for_obligation(
+    predicate: str, obligation: str, policy: Mapping[str, object],
+) -> frozenset[str] | None:
+    """Return allowed profiles for an obligation, enforcing predicate-level exclusions."""
+    profiles = policy.get("obligation_profiles")
+    if isinstance(profiles, Mapping) and obligation in profiles:
+        configured = frozenset(profiles[obligation])
+        return configured - {"ci.obligation@1"} if predicate == "tests_passed" else configured
+    if predicate == "tests_passed":
+        return _TEST_PROOF_PROFILES
+    return None
+
+
+def policy_predicate_error(policy: Mapping[str, object]) -> str | None:
+    """Reject policies whose required obligations cannot constitutively satisfy their predicate."""
+    predicate = policy.get("predicate")
+    required = policy.get("required_obligations")
+    if not isinstance(predicate, str) or not isinstance(required, list) or not required:
+        return "invalid_policy_predicate"
+    profiles = policy.get("obligation_profiles", {})
+    if predicate == "tests_passed":
+        if isinstance(profiles, Mapping) and any("ci.obligation@1" in names for names in profiles.values()):
+            return "ci.obligation@1 is not allowed for tests_passed"
+        if not any(
+            (allowed := allowed_profiles_for_obligation(predicate, ob, policy)) is None
+            or not allowed.isdisjoint(_TEST_PROOF_PROFILES)
+            for ob in required
+        ):
+            return "tests_passed requires at least one test execution obligation (ci.test_run@1 or drift.gate@1)"
+    elif predicate == "fix_verified_for_scope":
+        if not any(
+            (allowed := allowed_profiles_for_obligation(predicate, ob, policy)) is None
+            or not allowed.isdisjoint(_FIX_PROOF_PROFILES)
+            for ob in required
+        ):
+            return "fix_verified_for_scope requires at least one fix or test verification obligation"
+    return None
+
+
+def has_constitutive_support(predicate: str, profiles: Iterable[str]) -> bool:
+    constitutive = _CONSTITUTIVE_PROFILES.get(predicate)
+    return True if constitutive is None else not constitutive.isdisjoint(profiles)
 
 
 def pack_independent_supports(
@@ -288,7 +403,8 @@ def _drift_domain_vote(body: dict) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _ci_run_vote(body: dict, *, max_skipped: int = 0, quantifier: str) -> str | None:
+def _ci_run_vote(body: dict, *, max_skipped: int = 0, quantifier: str,
+                 retry_policy: str = "forbid") -> str | None:
     profile, vote = body["profile"], body["result"]
     outcome = vote["outcome"]
     if profile == "ci.test_run@1":
@@ -296,6 +412,11 @@ def _ci_run_vote(body: dict, *, max_skipped: int = 0, quantifier: str) -> str | 
             return "test_assertion_failed"
         if vote["collected"] == 0:
             return "zero_tests_collected"
+        limitations = set(body.get("limitations") or ())
+        if limitations & {"junit_unknown_testcase_outcome", "junit_anonymous_testcase"}:
+            return "unknown_test_outcomes_present"
+        if "junit_flaky_retry_present" in limitations:
+            return "flaky_tests_present"
         skipped = _skipped_tests(vote)
         if skipped or outcome == "partial":
             if (quantifier != "universal" and 0 < max_skipped and skipped <= max_skipped
@@ -304,6 +425,26 @@ def _ci_run_vote(body: dict, *, max_skipped: int = 0, quantifier: str) -> str | 
             return "tests_skipped_or_not_run"
         if vote["passed"] == vote["collected"] and outcome == "pass":
             return "supports"
+    elif profile == TEST_RUN_V2_PROFILE:
+        if vote["exit_code"] != 0 or vote["failed"] > 0:
+            return "test_assertion_failed"
+        if vote["collected"] == 0:
+            return "zero_tests_collected"
+        if vote["unknown"] > 0:
+            return "unknown_test_outcomes_present"
+        flaky = vote["flaky"]
+        if flaky > 0 and retry_policy != "allow_flaky_pass":
+            return "flaky_tests_present"
+        effective_passed = vote["passed"] + (flaky if retry_policy == "allow_flaky_pass" else 0)
+        skipped = vote["skipped"]
+        if skipped > 0:
+            if (quantifier != "universal" and 0 < max_skipped and skipped <= max_skipped
+                    and effective_passed > 0):
+                return "supports"
+            return "tests_skipped_or_not_run"
+        if effective_passed > 0:
+            return "supports"
+        return "tests_skipped_or_not_run"
     elif profile == "ci.sarif@1":
         if outcome == "stale_revision":
             return "sarif_revision_mismatch"
@@ -353,14 +494,20 @@ def _invalid_build_policy_field(policy: dict) -> str | None:
         elif name == "same_build_obligations":
             valid = (isinstance(value, list) and len(value) >= 2 and all(map(text, value))
                      and len(set(value)) == len(value) and set(value) <= set(policy["required_obligations"]))
-        elif name == "min_collected":
+        elif name in {"min_collected", "min_distinct_executed"}:
             valid = isinstance(value, dict) and all(text(ob) and count(n, 1) for ob, n in value.items())
-        elif name == "required_case_ids":
+        elif name in {"required_case_ids", "required_collected_case_ids", "required_passed_case_ids"}:
             valid = isinstance(value, dict) and all(
                 text(ob) and isinstance(ids, list) and all(map(text, ids))
                 for ob, ids in value.items())
         elif name == "max_skipped":
             valid = count(value, 0)
+        elif name == "retry_policy":
+            valid = isinstance(value, str) and value in _RETRY_POLICIES
+        elif name == "independence_mode":
+            valid = isinstance(value, str) and value in _INDEPENDENCE_MODES
+        elif name in {"require_execution_plan", "require_distinct_oracles"}:
+            valid = type(value) is bool
         elif name == "build_provenance_policy":
             req = {"source_repo", "signer_workflow", "signer_digest"}
             opt = {"predicate_type", "oidc_issuer", "require_cli_verified"}
@@ -404,11 +551,174 @@ def _build_policy_rejection(body: dict, policy: dict, obligation: str, *, positi
         if profile == "ci.test_run@1":
             if vote["collected"] < policy.get("min_collected", {}).get(obligation, 0):
                 return "insufficient_collected_tests"
+            if policy.get("min_distinct_executed", {}).get(obligation):
+                return "legacy_profile_lacks_distinct_execution_counts"
+            if (policy.get("required_collected_case_ids", {}).get(obligation)
+                    or policy.get("required_passed_case_ids", {}).get(obligation)):
+                return "legacy_profile_lacks_per_case_outcomes"
             if required_ids := policy.get("required_case_ids", {}).get(obligation):
                 case_ids = vote.get("case_ids") or ()
                 if len(case_ids) > vote["passed"] or not set(required_ids) <= set(case_ids):
                     return "missing_required_case_ids"
+                if _skipped_tests(vote) > 0 and not _is_junit_xml_body(body):
+                    return "ambiguous_legacy_case_ids"
+        elif profile == TEST_RUN_V2_PROFILE:
+            if vote["collected"] < policy.get("min_collected", {}).get(obligation, 0):
+                return "insufficient_collected_tests"
+            if vote["executed"] < policy.get("min_distinct_executed", {}).get(obligation, 0):
+                return "insufficient_executed_tests"
+            if req_collected := policy.get("required_collected_case_ids", {}).get(obligation):
+                if not set(req_collected) <= set(vote["collected_case_ids"]):
+                    return "missing_required_collected_case_ids"
+            if req_passed := policy.get("required_passed_case_ids", {}).get(obligation):
+                if not set(req_passed) <= set(vote["passed_case_ids"]):
+                    return "missing_required_passed_case_ids"
+            if required_ids := policy.get("required_case_ids", {}).get(obligation):
+                if not set(required_ids) <= set(vote["passed_case_ids"]):
+                    return "missing_required_case_ids"
     return None
+
+
+def _plan_native_digest(body: Mapping[str, object]) -> str | None:
+    for item in body.get("native", ()):
+        if isinstance(item, dict) and item.get("role") == "plan":
+            return item.get("digest")
+    return None
+
+
+def evaluate_plan_completeness(
+    plan_rids: Iterable[str], support_rids: Iterable[str], bodies: Mapping[str, dict],
+    obligations_by_rid: Mapping[str, str], required_obligations: Iterable[str],
+) -> dict:
+    """Assess completeness of terminal test outcomes against authenticated execution plan(s)."""
+    plans_by_ob: dict[str, list[str]] = defaultdict(list)
+    for rid in sorted(plan_rids):
+        ob = bodies[rid]["result"]["obligation"]
+        plans_by_ob[ob].append(rid)
+    if not plans_by_ob:
+        return {"status": "not_provided", "plan_receipt_ids": [], "missing_cases": [],
+                "missing_expected_groups": [],
+                "excluded_cases": [], "unanchored_plans": [], "unbound_obligations": []}
+    missing_cases: set[str] = set()
+    missing_groups: set[str] = set()
+    excluded_cases: dict[str, str] = {}
+    unanchored: list[str] = []
+    unbound: list[str] = []
+    used_plans: list[str] = []
+    for ob in sorted(set(required_obligations)):
+        ob_plans = plans_by_ob.get(ob)
+        if not ob_plans:
+            continue
+        plan_rid = ob_plans[-1]
+        used_plans.append(plan_rid)
+        plan_body = bodies[plan_rid]
+        plan_res = plan_body["result"]
+        if plan_res.get("anchor_ref") is None:
+            unanchored.append(plan_rid)
+        valid_plan_digests = {plan_rid}
+        if native_dig := _plan_native_digest(plan_body):
+            valid_plan_digests.add(native_dig)
+        bound_runs = [
+            rid for rid in support_rids
+            if obligations_by_rid.get(rid) == ob
+            and bodies[rid]["profile"] == TEST_RUN_V2_PROFILE
+            and bodies[rid]["result"].get("plan_digest") in valid_plan_digests
+            and plan_body["observed_at"] <= bodies[rid]["observed_at"]
+        ]
+        if not bound_runs:
+            unbound.append(ob)
+            missing_cases.update(plan_res["expected_cases"])
+            missing_groups.update(plan_res.get("expected_groups", ()))
+            continue
+        ex_map = {item["case_id"]: item["reason"] for item in plan_res["authorized_exclusions"]}
+        terminal_ids: set[str] = set()
+        executed_groups: set[str] = set()
+        for rid in bound_runs:
+            res = bodies[rid]["result"]
+            eid = res.get("execution_identity")
+            if isinstance(eid, dict) and isinstance(group := eid.get("group"), str) and group:
+                executed_groups.add(group)
+            terminal_ids.update(res.get("passed_case_ids", ()))
+            terminal_ids.update(res.get("failed_case_ids", ()))
+            terminal_ids.update(res.get("skipped_case_ids", ()))
+            for att in res.get("attempts", ()):
+                label = f"{att['classname']}::{att['name']}" if att["classname"] else att["name"]
+                terminal_ids.add(label)
+        for expected in plan_res["expected_cases"]:
+            if expected in terminal_ids:
+                continue
+            if expected in ex_map:
+                excluded_cases[expected] = ex_map[expected]
+            else:
+                missing_cases.add(expected)
+        for expected_group in plan_res.get("expected_groups", ()):
+            if expected_group not in executed_groups:
+                missing_groups.add(expected_group)
+    status = ("incomplete" if (missing_cases or missing_groups or unbound)
+              else "complete_unanchored" if unanchored
+              else "complete")
+    return {
+        "status": status,
+        "plan_receipt_ids": sorted(used_plans),
+        "missing_cases": sorted(missing_cases),
+        "missing_expected_groups": sorted(missing_groups),
+        "excluded_cases": [{"case_id": cid, "reason": excluded_cases[cid]} for cid in sorted(excluded_cases)],
+        "unanchored_plans": sorted(unanchored),
+        "unbound_obligations": sorted(unbound),
+    }
+
+
+def replication_roots(
+    candidates: Iterable[str], bodies: Mapping[str, dict], base_roots: Mapping[str, frozenset[str]],
+    *, mode: str = "declared_roots", require_distinct_oracles: bool = False,
+) -> tuple[dict[str, frozenset[str]], list[str]]:
+    """Expand independence roots with attested physical execution and oracle identities when required."""
+    if mode != "attested_replication":
+        return {rid: base_roots[rid] for rid in candidates if rid in base_roots}, []
+    expanded: dict[str, frozenset[str]] = {}
+    problems: list[str] = []
+    for rid in sorted(candidates):
+        if rid not in base_roots:
+            continue
+        res = bodies[rid]["result"]
+        eid = res.get("execution_identity")
+        if not isinstance(eid, dict):
+            problems.append("missing_execution_identity")
+            continue
+        tokens = set(base_roots[rid])
+        tokens.add("exec:" + jcs_bytes(eid).decode("utf-8"))
+        if require_distinct_oracles:
+            oracle_id = res.get("oracle_id")
+            if not isinstance(oracle_id, str) or not oracle_id:
+                problems.append("missing_oracle_identity")
+                continue
+            tokens.add("oracle:" + oracle_id)
+        expanded[rid] = frozenset(tokens)
+    return expanded, sorted(set(problems))
+
+
+def common_cause_disclosures(
+    rids: Iterable[str], bodies: Mapping[str, dict], base_roots: Mapping[str, frozenset[str]],
+) -> list[str]:
+    """Disclose shared execution digests or shared oracles across distinct nominal origins."""
+    by_exec: dict[str, set[str]] = defaultdict(set)
+    by_oracle: dict[str, set[str]] = defaultdict(set)
+    for rid in rids:
+        body = bodies[rid]
+        origins = base_roots.get(rid, frozenset())
+        if not origins:
+            continue
+        if exec_dig := body["context"].get("execution"):
+            by_exec[exec_dig].update(origins)
+        if isinstance(oracle := body["result"].get("oracle_id"), str) and oracle:
+            by_oracle[oracle].update(origins)
+    notes: list[str] = []
+    if any(len(origins) > 1 for origins in by_exec.values()):
+        notes.append("shared_execution_digest_across_origins")
+    for oracle, origins in sorted(by_oracle.items()):
+        if len(origins) > 1:
+            notes.append(f"shared_oracle_across_origins: {oracle}")
+    return notes
 
 
 def _build_join_groups(bodies: Mapping[str, dict], obligations: Mapping[str, str],
@@ -428,11 +738,13 @@ def _build_join_groups(bodies: Mapping[str, dict], obligations: Mapping[str, str
     return {digest: group for digest, group in by_build.items() if {obligations[r] for r in group} == joined}
 
 
-def _positive_obligation(body: dict, *, max_skipped: int = 0, quantifier: str | None = None) -> str | None:
+def _positive_obligation(body: dict, *, max_skipped: int = 0, quantifier: str | None = None,
+                         retry_policy: str = "forbid") -> str | None:
     profile, vote = body["profile"], body["result"]
     if profile in _CI_RUN_PROFILES:
         if _ci_run_vote(body, max_skipped=max_skipped,
-                        quantifier=quantifier or body["subject"]["scope"]["quantifier"]) == "supports":
+                        quantifier=quantifier or body["subject"]["scope"]["quantifier"],
+                        retry_policy=retry_policy) == "supports":
             return vote["obligation"]
     elif profile == "ci.fix_check@1":
         if vote["outcome"] == "pass" and vote["cases_verified"] > 0:
@@ -447,7 +759,7 @@ def _positive_obligation(body: dict, *, max_skipped: int = 0, quantifier: str | 
         obligation, state = _drift_domain_vote(body)
         if state == "supports":
             return obligation
-    elif profile == KEELPIN_PROFILE:
+    elif profile in KEELPIN_PROFILES:
         obligation, state = _keelpin_vote(body)
         if state == "supports":
             return obligation
@@ -501,6 +813,7 @@ def _certificate_roots(
 
 def check_verdict_certificate(
     result: dict, bodies: Mapping[str, dict], policy: dict, trust: TrustPolicy, now: str,
+    *, policy_bytes: bytes | None = None,
 ) -> tuple[bool, list[str]]:
     """Check cited evidence, not authenticity or the completeness of the dossier.
 
@@ -520,6 +833,15 @@ def check_verdict_certificate(
         return False, ["verdict_not_established"]
     if not trust.pinned_policy_digest or trust.pinned_policy_digest != verdict["context"]["policy"]:
         return False, ["policy_pin_mismatch"]
+    if policy_bytes is not None:
+        if sha256_bytes(policy_bytes) != trust.pinned_policy_digest:
+            return False, ["policy_pin_mismatch"]
+        try:
+            parsed_policy = load_strict_json(policy_bytes)
+        except JCSError:
+            return False, ["invalid_policy"]
+        if not isinstance(parsed_policy, dict) or jcs_bytes(parsed_policy) != jcs_bytes(policy):
+            return False, ["invalid_policy"]
     if validate_utc(now) is None or not _current_at(verdict, now):
         return False, ["verdict_not_current"]
     if not isinstance(policy, dict):
@@ -533,6 +855,7 @@ def check_verdict_certificate(
             or type(per_obligation) is not bool or not isinstance(profiles, dict)
             or policy.get("predicate", predicate) != predicate
             or policy.get("required_status", "established") != "established"
+            or policy_predicate_error(policy) is not None
             or _invalid_build_policy_field(policy) is not None):
         return False, ["invalid_policy"]
     support_refs = {dep["ref"] for dep in verdict["deps"] if dep["rel"] == "supports"}
@@ -563,16 +886,19 @@ def check_verdict_certificate(
             errors.append(f"invalid_support:{rid}")
             continue
         supported, profile = body["subject"], body["profile"]
-        obligation = _positive_obligation(body, max_skipped=policy.get("max_skipped", 0),
-                                          quantifier=subject["scope"]["quantifier"])
-        allowed = profiles.get(obligation, ["ci.test_run@1", "drift.gate@1"] if predicate == "tests_passed" else [profile])
+        obligation = _positive_obligation(
+            body, max_skipped=policy.get("max_skipped", 0),
+            quantifier=subject["scope"]["quantifier"],
+            retry_policy=policy.get("retry_policy", "forbid"),
+        )
+        allowed = (allowed_profiles_for_obligation(predicate, obligation, policy)
+                   if obligation is not None else None)
         origins = frozenset(body["origins"])
-        if (obligation is None or not isinstance(allowed, list) or profile not in allowed
+        if (obligation is None
+                or (allowed is not None and profile not in allowed)
                 or not _profile_matches_predicate(profile, predicate)
-                or (predicate == "tests_passed" and profile == "ci.obligation@1")
+                or not profile_supports_quantifier(body, subject["scope"]["quantifier"])
                 or _build_policy_rejection(body, policy, obligation, positive=True) is not None
-                or (profile == "drift.gate@1" and body["result"].get("scope_restricted") is True
-                    and subject["scope"]["quantifier"] == "universal")
                 or any(supported[key] != subject[key] for key in ("id", "snapshot"))
                 or not _scope_covers(supported["scope"], subject["scope"],
                                      inclusion and profile not in _EXACT_PROFILE_PREDICATES)
@@ -587,24 +913,50 @@ def check_verdict_certificate(
             del verified[rid]
     if not set(required) <= set(verified.values()):
         errors.append("missing_required_obligation")
+    if not has_constitutive_support(predicate, (bodies[rid]["profile"] for rid in verified)):
+        errors.append("missing_constitutive_test_evidence")
     if joined := set(policy.get("same_build_obligations", ())):
         cited_join = {rid for rid, obligation in verified.items() if obligation in joined}
         groups = _build_join_groups(bodies, verified, joined)
         if not any(group == cited_join for group in groups.values()):
             errors.append("build_join_mismatch")
+    if policy.get("require_execution_plan") is True:
+        plan_rids = [
+            dep["ref"] for dep in verdict["deps"]
+            if dep["rel"] == "qualifies" and dep["ref"] in bodies
+            and bodies[dep["ref"]]["profile"] == EXECUTION_PLAN_PROFILE
+            and validate_envelope(bodies[dep["ref"]], declared_id=dep["ref"]).valid_envelope
+            and bodies[dep["ref"]]["subject"]["id"] == subject["id"]
+            and bodies[dep["ref"]]["subject"]["snapshot"] == subject["snapshot"]
+            and bodies[dep["ref"]]["subject"]["scope"]["domain"] == subject["scope"]["domain"]
+            and bodies[dep["ref"]]["subject"]["scope"]["environment"] == subject["scope"]["environment"]
+            and _current_at(bodies[dep["ref"]], now)
+            and frozenset(bodies[dep["ref"]]["origins"]) <= trust.trusted_origins
+        ]
+        plan_check = evaluate_plan_completeness(plan_rids, verified.keys(), bodies, verified, required)
+        if plan_check["status"] in {"not_provided", "incomplete"}:
+            errors.append("execution_plan_incomplete")
+
+    independence_mode = policy.get("independence_mode", "declared_roots")
+    require_oracles = policy.get("require_distinct_oracles", False) is True
+    effective_roots, rep_problems = replication_roots(
+        verified.keys(), bodies, roots, mode=independence_mode, require_distinct_oracles=require_oracles,
+    )
+    if rep_problems:
+        errors.extend(rep_problems)
 
     witness = result.get("independence_witness", [])
     if (not isinstance(witness, (list, tuple))
-            or any(not isinstance(rid, str) or rid not in roots for rid in witness)):
+            or any(not isinstance(rid, str) or rid not in effective_roots for rid in witness)):
         return False, errors + ["invalid_independence_witness"]
     if per_obligation:
         used_by_ob: dict[str, set[str]] = defaultdict(set)
         counts: dict[str, int] = defaultdict(int)
         for rid in witness:
             obligation = verified[rid]
-            if not used_by_ob[obligation].isdisjoint(roots[rid]):
+            if not used_by_ob[obligation].isdisjoint(effective_roots[rid]):
                 return False, errors + ["overlapping_independence_witness"]
-            used_by_ob[obligation].update(roots[rid])
+            used_by_ob[obligation].update(effective_roots[rid])
             counts[obligation] += 1
         if any(counts[obligation] < minimum for obligation in required):
             errors.append("insufficient_independence_per_obligation")
@@ -613,7 +965,7 @@ def check_verdict_certificate(
             return False, errors + ["invalid_independence_witness"]
         used: set[str] = set()
         for rid in witness:
-            if not used.isdisjoint(roots[rid]):
+            if not used.isdisjoint(effective_roots[rid]):
                 return False, errors + ["overlapping_independence_witness"]
-            used.update(roots[rid])
+            used.update(effective_roots[rid])
     return not errors, errors

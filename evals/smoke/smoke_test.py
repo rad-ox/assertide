@@ -18,7 +18,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "scripts/check_claim.py"
-SKILL = ROOT / "SKILL.md"
+SKILL = ROOT / "skills/assertide/SKILL.md" if (ROOT / "skills/assertide/SKILL.md").is_file() else ROOT / "SKILL.md"
 EXAMPLE = Path("examples/synthetic-ci-handoff")
 EXAMPLE_AS_OF = "2026-12-07T12:15:00Z"
 OBSERVED = "2031-02-03T10:00:00Z"
