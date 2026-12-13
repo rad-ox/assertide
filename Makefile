@@ -30,7 +30,7 @@ import xml.etree.ElementTree as ET
 
 ns = "{http://www.w3.org/2000/svg}"
 remote = re.compile(r"(?:[a-z][a-z0-9+.-]*://|(?<!:)//|@import)", re.I)
-for name in ("logo", "banner", "workflow"):
+for name in ("icon", "logo", "banner", "workflow"):
     path = Path("assets") / (name + ".svg")
     raw = path.read_bytes()
     markup = raw.replace(b"\0", b"")

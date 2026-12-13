@@ -95,6 +95,8 @@ def ingest_countergreen_replay(
             raise AdapterError(f"expected countergreen.{kind}/1")
         if "owner_decision" not in native or native["owner_decision"] is not None:
             raise AdapterError(f"owner_decision_not_null: Countergreen {kind}")
+    if record.get("record_kind") != "witness_replay":
+        raise AdapterError("expected countergreen witness_replay record")
 
     revs = record.get("revs", {})
     if not isinstance(revs, dict):
@@ -124,9 +126,17 @@ def ingest_countergreen_replay(
     if not all(isinstance(ref, str) and re.fullmatch(SHA256_PATTERN, ref) for ref in refs):
         raise AdapterError("Countergreen target_refs must be evidence receipt IDs")
     verifier_ok = None
+    oracle = receipt.get("oracle")
+    cites_blob = isinstance(oracle, dict) and any(
+        oracle.get(key) is not None for key in ("blob_rev", "blob_path", "blob_sha256")
+    )
     if verifier_cmd is None:
         native_checks.append(("advisory", "native_verifier_not_run"))
         limitations.append("native_verifier_not_run")
+    elif cites_blob and blob_path is None:
+        verifier_ok = False
+        limitations.append("missing_cited_oracle_blob")
+        native_checks.append(("quarantined", "missing_cited_oracle_blob"))
     else:
         inputs = {"record": (record_path.name, record_bytes), "receipt": (receipt_path.name, receipt_bytes)}
         if blob_path is not None:

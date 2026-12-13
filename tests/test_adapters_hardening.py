@@ -307,7 +307,8 @@ class AdapterHardeningTests(unittest.TestCase):
         ):
             with self.subTest(missing=missing):
                 record = self.write_json("record.json", {
-                    "schema": "countergreen.record/1", "owner_decision": None, "revs": revs,
+                    "schema": "countergreen.record/1", "record_kind": "witness_replay",
+                    "owner_decision": None, "revs": revs,
                 })
                 receipt = self.write_json("receipt.json", {
                     "schema": "countergreen.receipt/1", "owner_decision": None,
@@ -321,6 +322,18 @@ class AdapterHardeningTests(unittest.TestCase):
                 self.assertIn(missing, report["reasons"])
                 self.assertIn(missing, carrier["body"]["limitations"])
                 self.assertEqual(carrier["id"], evidence_id(carrier["body"]))
+        bad_kind = self.write_json("bad-kind.json", {
+            "schema": "countergreen.record/1", "record_kind": "stryker_triage",
+            "owner_decision": None, "revs": {"base": PREV, "head": HEAD},
+        })
+        receipt = self.write_json("receipt-kind.json", {
+            "schema": "countergreen.receipt/1", "owner_decision": None,
+            "record_sha256": sha256_bytes(bad_kind.read_bytes())[7:], "policy_sha256": DIGEST[7:],
+            "replay_status": "candidate_assert_fails", "semantic_status": "gap_witness",
+            "completion_state": "completed",
+        })
+        with self.assertRaisesRegex(AdapterError, "witness_replay"):
+            ingest_countergreen_replay(bad_kind, receipt, **OPTIONS)
 
     def drift_verdict(self, *cases):
         return self.write_json("verdict.json", {

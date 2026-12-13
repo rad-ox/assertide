@@ -70,15 +70,15 @@
     <circle cx="15" cy="17" r="1.45" fill="#74FFE4"/>
   </g>
   <g class="mono" font-size="12" font-weight="600" letter-spacing=".85">
-    <text x="80" y="41" fill="#7DD3FC">ASSERTIDE 0.1 <tspan fill="#9FB5AD">/</tspan> EVIDENCE-BOUND CLAIMS <tspan fill="#9FB5AD">/</tspan> <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
+    <text x="80" y="41" fill="#7DD3FC">ASSERTIDE 0.1  /  EVIDENCE-BOUND CLAIMS  /  <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
     <text x="1164" y="41" text-anchor="end" fill="#9FB5AD">RFC 8785 · SSHSIG · 0 DEPS</text>
   </g>
 
   <text x="36" y="96" class="sans" font-size="38" font-weight="500" letter-spacing="-1.2" fill="#EEECE6">assertide <tspan fill="#9FB5AD">—</tspan> evidence-bound-intelligence</text>
   <text x="36" y="118" class="mono" font-size="12" letter-spacing=".62" fill="#9FB5AD">AGENT CLAIM <tspan fill="#59E1BE" font-weight="700">≋</tspan> SCOPED VERDICT · 5 CORE LAWS &amp; IMMUTABLE LEDGER</text>
   <g class="sans" font-size="14.5" fill="#C5C8C2">
-    <text x="36" y="146">Verify how far Git/CI, DRIFT, Countergreen, and shift-audit receipts justify a scoped claim —</text>
-    <text x="36" y="167">deterministically, with zero external dependencies and zero operational authority.</text>
+    <text x="36" y="146">Check how far your test, scan, and audit artifacts actually justify a scoped claim —</text>
+    <text x="36" y="167">deterministically, offline, with zero external dependencies and zero operational authority.</text>
   </g>
   <line x1="904" y1="68" x2="904" y2="132" stroke="#383B3D"/>
   <g class="mono" font-size="12">
@@ -146,7 +146,10 @@
                    begin="1.2s" dur="4s" repeatCount="indefinite"/>
     <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.14;.86;1" begin="1.2s" dur="4s" repeatCount="indefinite"/>
   </circle>
-  <circle cx="600" cy="296" r="11" fill="#59E1BE" opacity=".83" filter="url(#bloom)"/>
+  <circle cx="600" cy="296" r="11" fill="#59E1BE" opacity=".83" filter="url(#bloom)">
+    <animate attributeName="r" values="9.5;13.5;9.5" dur="3.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values=".68;.98;.68" dur="3.6s" repeatCount="indefinite"/>
+  </circle>
   <circle cx="600" cy="296" r="6.5" fill="#74FFE4"/>
   <circle cx="600" cy="296" r="2" fill="#17463D"/>
 
@@ -160,7 +163,7 @@
   </g>
   <g class="mono" font-size="12">
     <text x="104" y="244" fill="#7DD3FC" font-weight="600" letter-spacing=".7">CLAIM &amp; RECEIPTS</text>
-    <text x="56" y="267" fill="#C5C8C2">GIT/CI · DRIFT · COUNTERGREEN · SHIFT</text>
+    <text x="56" y="267" fill="#C5C8C2">TESTS · SCANS · RECEIPTS · SHIFT AUDITS</text>
     <text x="1098" y="244" text-anchor="end" fill="#59E1BE" font-weight="600" letter-spacing=".7">SCOPED VERDICT</text>
     <text x="1104" y="269" text-anchor="end" fill="#F9BC53" letter-spacing=".4">DEFER / OVERCLAIM DAMPED</text>
     <text x="1104" y="358" text-anchor="end" fill="#74FFE4" font-weight="600" letter-spacing=".4">ALLOW · SCOPED · auth: none</text>

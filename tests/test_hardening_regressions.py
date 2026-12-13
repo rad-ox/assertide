@@ -578,9 +578,18 @@ class HardeningRegressions(unittest.TestCase):
 
         # Substitute only the verifier result; check signature, HEAD binding
         # and exact record bytes using the real adapter and OpenSSH.
+        blob = self.artifacts / "cg-oracle-spec.md"
+        blob.write_bytes((CG_VECTORS / "cg-oracle-spec.md").read_bytes())
         with patch("assertide.adapters.countergreen._run_verifier", return_value=(True, [])):
+            missing_blob = ingest_countergreen_replay(
+                record, receipt, **dict(options, verifier_cmd=["unused-test-verifier"]),
+            )
+            self.assertEqual(missing_blob["classification"], "quarantined")
+            self.assertIn("missing_cited_oracle_blob", missing_blob["reasons"])
+            self.assertIs(missing_blob["verifier_ok"], False)
+
             def signed_ingest():
-                args = dict(options, verifier_cmd=["unused-test-verifier"])
+                args = dict(options, blob_path=blob, verifier_cmd=["unused-test-verifier"])
                 report = ingest_countergreen_replay(record, receipt, **args)
                 payload, = report["signing_payloads"].values()
                 sig.write_bytes(self.sign("cg", payload))

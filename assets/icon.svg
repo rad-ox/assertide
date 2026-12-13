@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="icon-title icon-desc">
+  <title id="icon-title">Assertide — Simplified Icon</title>
+  <desc id="icon-desc">An alabaster A-frame crossed by a sky-to-mint tide wave over a ledger anchor bar.</desc>
+  <defs>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="58%" stop-color="#59E1BE"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#14181C" stroke="url(#rim)" stroke-width="2.5"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 46L32 14L48 46" stroke="#EEECE6" stroke-width="4.4"/>
+    <path d="M10 35Q21 26 32 35" stroke="#38BDF8" stroke-width="4.2"/>
+    <path d="M32 35Q43 44 54 35" stroke="#59E1BE" stroke-width="4.2"/>
+    <path d="M18 52H46" stroke="#9FB5AD" stroke-width="3.2"/>
+  </g>
+  <circle cx="32" cy="35" r="4.5" fill="#74FFE4">
+    <animate attributeName="r" values="4;5.2;4" dur="3.4s" repeatCount="indefinite"/>
+  </circle>
+</svg>

@@ -65,6 +65,10 @@
   <circle cx="66" cy="140" r="3.8" fill="#38BDF8"/>
   <circle cx="1144" cy="140" r="6.8" fill="none" stroke="#59E1BE" opacity=".60"/>
   <circle cx="1144" cy="140" r="3.8" fill="#59E1BE"/>
+  <circle class="motion" r="3.5" fill="#74FFE4">
+    <animateMotion dur="4.5s" repeatCount="indefinite" path="M66 140H168C228 140 276 114 312 127S396 153 456 140S555 117 600 129S684 152 744 140C802 140 843 118 888 128S977 152 1032 140H1144"/>
+    <animate attributeName="opacity" values="0.15;1;1;0.15" keyTimes="0;0.1;0.9;1" dur="4.5s" repeatCount="indefinite"/>
+  </circle>
 
   <g class="sans" font-size="30" font-weight="500" letter-spacing="-1" opacity=".78">
     <text x="44" y="81" fill="#38BDF8">01</text>
@@ -146,7 +150,7 @@
 
   <line x1="24" y1="292" x2="1176" y2="292" stroke="#383B3D"/>
   <g class="mono" font-size="12" letter-spacing=".1" fill="#C5C8C2">
-    <text x="32" y="319"><tspan fill="#9FB5AD" font-weight="600">EXIT</tspan>  <tspan fill="#59E1BE">0</tspan> allow · <tspan fill="#F9BC53">1</tspan> defer/advisory · <tspan fill="#FB7185">2</tspan> deny/quarantined · <tspan fill="#FB7185">3</tspan> error</text>
-    <text x="1168" y="319" text-anchor="end" fill="#9FB5AD">standalone · zero .drift/ required</text>
+    <text x="32" y="319">EXIT · <tspan fill="#59E1BE">0</tspan> allow · <tspan fill="#F9BC53">1</tspan> defer/advisory · <tspan fill="#FB7185">2</tspan> deny/quarantined · <tspan fill="#FB7185">3</tspan> error</text>
+    <text x="1168" y="319" text-anchor="end" fill="#9FB5AD">standalone · offline · read-only</text>
   </g>
 </svg>
