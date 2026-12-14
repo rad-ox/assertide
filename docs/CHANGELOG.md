@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 (2026-12-14)
 
 - **Epistemic hardening & prospective plans:** Decouple `ingest git-ci --case` quantifier from `claim.json`; enforce `profile_capability_quantifiers` pre-signing and in `check_verdict_certificate`; add `ci.test_run@2` (distinct collected/executed/passed per-ID census, `retry_policy`, `execution_identity`, `oracle_id`, `plan_digest`) and `ci.execution_plan@1` (`ingest execution-plan` with `expected_cases` and `expected_groups` completeness checks via `execution_identity.group`, `missing_expected_groups`, `authorized_exclusions`, and `check_verdict_certificate` verification).
 - **Verified alternatives, `first_gap`, clock provenance & multi-horizons:** Re-evaluate strictly narrower comparable quantifiers into certificate-verified `verified_alternatives`, expose concrete blocking witnesses in `first_gap`, report `as_of`/`clock_mode` (`historical_replay` vs `caller_pinned`), add `claim_stable_until`/`resilience_stable_until`/`review_by`, and support opt-in `attested_replication` + `require_distinct_oracles` with common-cause disclosures.
