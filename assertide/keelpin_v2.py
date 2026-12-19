@@ -381,8 +381,15 @@ def _validate_report(report, lock, plan_bytes):
     for field, rows in relations.items():
         _must(coverage[field] == rows)
     protocol = report["execution_manifest"]
+    expected_installer = {
+        "python": "pip_verified_wheels/1",
+        "node": "npm_verified_tarballs/1",
+        "cargo": "cargo_verified_crates/1",
+        "cli": "cli_pinned_binaries/1",
+    }.get(lock["ecosystem"])
     _must(protocol["schema"] == "keelpin.observation-protocol/1"
-          and protocol["installer_protocol"] == ("npm_verified_tarballs/1" if lock["ecosystem"] == "node" else "pip_verified_wheels/1")
+          and expected_installer is not None
+          and protocol["installer_protocol"] == expected_installer
           and _sha(protocol["runner_sha256"]) and type(protocol["repeats"]) is int and protocol["repeats"] > 0)
     execution_digest = _digest(protocol)
     _must((consumer["snapshot_kind"] == "directory_tree" and consumer["snapshot"] == consumer["snapshot_tree_sha256"]

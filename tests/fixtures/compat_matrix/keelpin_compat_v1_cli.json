@@ -1,0 +1,86 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:d85a79c347e8ecd697d1628e924cef0077323d7d2d5954373dafb66b78a11177",
+      "policy": "sha256:c2c6810284d85adb71e988657769e594652d8e0d2f0e298d01c4488eaab3b30c"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to the tested cli/cli matrix."
+    ],
+    "native": [
+      {
+        "digest": "sha256:c2c6810284d85adb71e988657769e594652d8e0d2f0e298d01c4488eaab3b30c",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:9ee6226908c0be9da045b3e9d93765144f755fa87791f187aae915976c294511",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@1",
+    "result": {
+      "action_authority": "none",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "dependency": "jq-pinned",
+      "ecosystem": "cli",
+      "material_limits": [
+        "Applies only to the tested cli/cli matrix."
+      ],
+      "mode": "compare",
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "cli",
+      "removable_on_tested_matrix": null,
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "base": {
+            "version": "1.0.0"
+          },
+          "candidate": {
+            "version": "1.0.2"
+          },
+          "environment": "linux-x86_64",
+          "property_id": "rounding-invariant",
+          "reason": "property_preserved",
+          "status": "preservato"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "jq-pinned",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "linux-x86_64",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "cli",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:a1cf5e4aca23989d0a1cbea05f4cd829f9b477b7c01e53225f0d5fc566fca142",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"jq-pinned\"},\"ecosystem\":\"cli\",\"package_manager\":\"cli\",\"pinned_versions\":[{\"version\":\"1.0.0\"},{\"version\":\"1.0.2\"}],\"schema\":\"keelpin.lock/1\"}",
+    "report": "{\"action_authority\":\"none\",\"completion_state\":\"completed\",\"consumer\":{\"candidate_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lock_sha256\":\"sha256:c2c6810284d85adb71e988657769e594652d8e0d2f0e298d01c4488eaab3b30c\"},\"execution_manifest\":{\"ecosystem\":\"cli\",\"package_manager\":\"cli\",\"runtime\":\"cli-pinned\"},\"limitations\":[\"Applies only to the tested cli/cli matrix.\"],\"matrix\":[{\"base\":{\"version\":\"1.0.0\"},\"candidate\":{\"version\":\"1.0.2\"},\"environment\":\"linux-x86_64\",\"property_id\":\"rounding-invariant\",\"reason\":\"property_preserved\",\"status\":\"preservato\"}],\"mode\":\"compare\",\"owner_decision\":null,\"schema\":\"keelpin.compare/1\",\"scope\":{\"base_version\":\"1.0.0\",\"candidate_version\":\"1.0.2\",\"dependency\":\"jq-pinned\",\"ecosystem\":\"cli\",\"environments\":[\"linux-x86_64\"],\"package_manager\":\"cli\",\"quantifier\":\"tested_cases\"},\"summary\":{\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"removable_on_tested_matrix\":null,\"total_cells\":1},\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "cli",
+  "producer": "keelpin",
+  "producer_version": "0.2.0"
+}

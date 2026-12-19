@@ -18,7 +18,7 @@ from ..jcs import JCSError, SHA256_PATTERN, evidence_id, jcs_bytes, jcs_dumps, l
 from ..trust import TrustPolicy, _artifact_parts, _open_directory, find_ssh_keygen, verify_receipt
 
 ADAPTER_NAMES = ("git_ci", "execution_plan", "drift", "countergreen", "shift", "sarif", "gh_actions",
-                 "gh_attestation", "keelpin_evidence", "riskweir_evidence")
+                 "gh_attestation", "keelpin_evidence", "riskweir_evidence", "tarebeam_evidence")
 MAX_NATIVE_BYTES = 64 * 1024 * 1024
 _NATIVE_READ_FLAGS = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
                       | getattr(os, "O_BINARY", 0))
@@ -27,7 +27,8 @@ __all__ = [
     "is_adapter_disabled", "require_adapter_enabled", "build_carrier", "signing_payloads_for",
     "ingest_git_ci", "ingest_execution_plan", "ingest_drift_gate", "ingest_drift_evidence_jsonl",
     "ingest_keelpin_evidence", "ingest_countergreen_replay", "ingest_shift_audit", "ingest_sarif",
-    "ingest_gh_actions", "ingest_gh_attestation", "ingest_riskweir_evidence", "bind_build_artifacts",
+    "ingest_gh_actions", "ingest_gh_attestation", "ingest_riskweir_evidence", "ingest_tarebeam_evidence",
+    "bind_build_artifacts",
 ]
 
 
@@ -287,6 +288,8 @@ def __getattr__(name: str):
             from . import keelpin as adapter
         case "ingest_riskweir_evidence":
             from . import riskweir as adapter
+        case "ingest_tarebeam_evidence":
+            from . import tarebeam as adapter
         case "ingest_gh_actions":
             from . import gh_actions as adapter
         case "ingest_gh_attestation":

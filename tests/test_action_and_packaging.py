@@ -122,6 +122,26 @@ class ActionAndPackagingTests(unittest.TestCase):
         self.assertEqual(assertide.__version__, version_file)
         self.assertEqual(assertide.__version__, pyproject)
 
+    def test_action_references_pinned_and_six_tool_selector_present(self):
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        template = (ROOT / "templates/workflows/assertide-review.yml").read_text(encoding="utf-8")
+        for label, text in (("README.md", readme), ("templates/workflows/assertide-review.yml", template)):
+            with self.subTest(file=label):
+                self.assertNotIn("<release-sha>", text)
+                self.assertNotIn("rad-ox/assertide@main", text)
+                self.assertIn(f"rad-ox/assertide@v{version}", text)
+        for tool in ("DRIFT", "Countergreen", "Assertide", "Keelpin", "Riskweir", "Tarebeam"):
+            self.assertIn(tool, readme)
+        self.assertIn("| Problem you need to answer | Tool |", readme)
+        skill_path = ROOT / "SKILL.md"
+        if not skill_path.is_file():
+            skill_path = ROOT / "skills/assertide/SKILL.md"
+        skill_text = skill_path.read_text(encoding="utf-8")
+        # Conservative token estimate (~chars/4 and word-based upper bound <= 1500).
+        est_tokens = max(len(skill_text) // 4, int(len(skill_text.split()) * 1.35))
+        self.assertLessEqual(est_tokens, 1500, f"SKILL.md estimated tokens {est_tokens} exceeds 1500")
+
     def test_github_action_single_invocation_brief_plus_summary_and_missing_output(self):
         bash = shutil.which("bash")
         self.assertIsNotNone(bash)

@@ -1,0 +1,53 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:a402c4336ebfd78227dea06341f394c60ab50d13d841cedf38df329afe4a304e",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "countergreen-ci",
+    "limitations": [
+      "gap_witness does not prove a defect on HEAD"
+    ],
+    "native": [
+      {
+        "digest": "sha256:85a8a30301094b9c9ab1f97f5148949c02cb693af21e36e60a5117d575a5088e",
+        "media_type": "application/json",
+        "role": "witness"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "ci:countergreen"
+    ],
+    "profile": "countergreen.replay@2",
+    "result": {
+      "base": "git:sha1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "base_relation": "pass_on_base",
+      "completion_state": "completed",
+      "head_result": "pass",
+      "positive_control": "passed",
+      "replay_status": "variant_survives",
+      "semantic_status": "gap_witness"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:87586d61de931a48315bbae763cd58f8510318151e3e3427e655011f39b67c40",
+  "native_files": {
+    "witness": "{\"action_authority\":\"none\",\"owner_decision\":null,\"schema\":\"countergreen.witness/2\",\"semantic_status\":\"gap_witness\"}"
+  },
+  "producer": "countergreen",
+  "producer_version": "0.3.0"
+}

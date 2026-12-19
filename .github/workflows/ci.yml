@@ -22,18 +22,16 @@ permissions:
   contents: read
 
 jobs:
-  scope:
+  verify:
+    if: ${{ github.event_name != 'schedule' || !endsWith(github.repository, '-src') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      docs_only: ${{ steps.detect.outputs.docs_only }}
-      heavy: ${{ steps.detect.outputs.heavy }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: detect
+      - id: scope
         env:
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           EVENT: ${{ github.event_name }}
@@ -73,28 +71,19 @@ jobs:
           else
             echo "heavy=false" >> "$GITHUB_OUTPUT"
           fi
-
-  verify:
-    needs: scope
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Docs & SVG fast path
-        if: ${{ needs.scope.outputs.docs_only == 'true' }}
+        if: ${{ steps.scope.outputs.docs_only == 'true' }}
         run: |
           PYTHONDONTWRITEBYTECODE=1 make svg-check check-no-keys
           PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -B -m unittest \
             tests.test_slice3_halflife.LocalPackaging.test_readme_relative_markdown_links_resolve_inside_repository
       - name: Verify OpenSSH and parallel Python stdlib-only suite
-        if: ${{ needs.scope.outputs.docs_only != 'true' }}
+        if: ${{ steps.scope.outputs.docs_only != 'true' }}
         env:
-          HEAVY: ${{ needs.scope.outputs.heavy }}
+          HEAVY: ${{ steps.scope.outputs.heavy }}
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           make smoke freeze-check svg-check demo check-no-keys
@@ -109,7 +98,11 @@ jobs:
               order = {name: i for i, name in enumerate(heavy_first)}
               targets = sorted(all_files, key=lambda p: (order.get(p.name, 99), p.name))
           else:
-              fast_set = {"test_action_and_packaging.py", "test_llm_first_ux.py", "test_adapters_hardening.py"}
+              fast_set = {
+                  "test_action_and_packaging.py", "test_llm_first_ux.py", "test_adapters_hardening.py",
+                  "test_drift_evidence_interop.py", "test_keelpin_evidence_interop.py",
+                  "test_riskweir_evidence_interop.py",
+              }
               targets = [p for p in all_files if p.name in fast_set]
 
           def run_one(path: Path):
@@ -130,18 +123,6 @@ jobs:
               raise SystemExit(f"Failed test modules: {', '.join(failed)}")
           print(f"Passed {len(targets)} test modules in parallel (workers={workers}).")
           PY
-
-  export-check:
-    needs: scope
-    if: ${{ needs.scope.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Verify allowlisted MIT public export (source checkout only)
+        if: ${{ steps.scope.outputs.docs_only != 'true' && hashFiles('scripts/export_public.py') != '' }}
         run: PYTHONDONTWRITEBYTECODE=1 make export-check

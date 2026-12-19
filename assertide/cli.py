@@ -12,10 +12,11 @@ _EXIT = {"allow": 0, "admissible": 0, "valid": 0, "ok": 0,
 _INGEST_CONTEXT = ("subject", "snapshot", "domain", "environment", "quantifier",
                    "issuer", "policy_digest", "observed_at", "origin")
 _INIT_PROFILES = ("ci.test_run@1", "ci.test_run@2", "ci.execution_plan@1", "ci.fix_check@1", "ci.obligation@1",
-                  "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "drift.gate@1", "drift.challenge@1",
-                  "drift.tombstone@1", "countergreen.replay@1", "countergreen.replay@2", "applicability.shift@1", "evidence.change@1",
-                  "keelpin.compat@1", "keelpin.compat@2", "riskweir.sequential@1")
-_PROFILE_EXPORT_ADAPTERS = {"keelpin-evidence", "riskweir-evidence"}
+                  "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "ci.bom_coherence@1", "drift.gate@1",
+                  "drift.challenge@1", "drift.tombstone@1", "countergreen.replay@1", "countergreen.replay@2",
+                  "applicability.shift@1", "evidence.change@1", "keelpin.compat@1", "keelpin.compat@2",
+                  "riskweir.sequential@1")
+_PROFILE_EXPORT_ADAPTERS = {"keelpin-evidence", "riskweir-evidence", "tarebeam-evidence"}
 
 
 def _format_flags(parser: argparse.ArgumentParser) -> None:
@@ -64,7 +65,7 @@ def _case_args(sub: argparse.ArgumentParser, name: str) -> None:
                          help="append to an existing ledger" if name == "review"
                          else "append records without rewriting history")
     if name in {"handoff", "review"}:
-        sub.add_argument("--format", choices=("brief", "text", "md", "json"),
+        sub.add_argument("--format", choices=("brief", "text", "md", "card", "json"),
                          default="brief" if name == "review" else "text")
 
 
@@ -102,6 +103,60 @@ def _init_args(init: argparse.ArgumentParser) -> None:
     authentication.add_argument("--runner-attested", action="store_true")
 
 
+def _init_policy_args(sub: argparse.ArgumentParser) -> None:
+    _path(sub, "--out", help="output path for an external assertide.trust_config/1 file")
+    _path(sub, "--case", help="existing or new directory to write policy.json and trust_policy.json")
+    sub.add_argument("--policy-id")
+    sub.add_argument("--trust-root-id")
+    sub.add_argument("--predicate", default="tests_passed")
+    sub.add_argument("--obligation", action="append")
+    sub.add_argument("--domain", help="optional scope_defaults.domain")
+    sub.add_argument("--environment", help="optional scope_defaults.environment")
+    sub.add_argument("--quantifier", help="optional scope_defaults.quantifier")
+    sub.add_argument("--min-origins", type=int, default=1)
+    sub.add_argument("--allow-scope-inclusion", action="store_true")
+    sub.add_argument("--max-skipped", type=int)
+    sub.add_argument("--retry-policy", choices=("forbid", "allow_flaky_pass"))
+    sub.add_argument("--require-execution-plan", action="store_true")
+    sub.add_argument("--independence-mode", choices=("declared_roots", "attested_replication"))
+    sub.add_argument("--require-distinct-oracles", action="store_true")
+    sub.add_argument("--build-profile")
+    sub.add_argument("--require-immutable-release", action="store_true")
+    sub.add_argument("--same-build-obligation", action="append", metavar="OBLIGATION")
+    sub.add_argument("--obligation-profile", action="append", metavar="OBLIGATION=PROFILE")
+    sub.add_argument("--min-collected", action="append", metavar="OBLIGATION=COUNT")
+    sub.add_argument("--min-distinct-executed", action="append", metavar="OBLIGATION=COUNT")
+    sub.add_argument("--required-case-id", action="append", metavar="OBLIGATION=CASE_ID")
+    sub.add_argument("--required-collected-case-id", action="append", metavar="OBLIGATION=CASE_ID")
+    sub.add_argument("--required-passed-case-id", action="append", metavar="OBLIGATION=CASE_ID")
+    sub.add_argument("--riskweir-population", choices=("all_attempted_units", "evaluable_responses_only"))
+    sub.add_argument("--issuer", required=True)
+    sub.add_argument("--origin", action="append", required=True)
+    sub.add_argument("--principal")
+    sub.add_argument("--key-id")
+    sub.add_argument("--profile", action="append")
+    sub.add_argument("--subject", action="append", help="optional allowed_subjects restriction")
+    sub.add_argument("--force", action="store_true", help="allow replacing an existing output file")
+    authentication = sub.add_mutually_exclusive_group(required=True)
+    _path(authentication, "--pubkey")
+    authentication.add_argument("--runner-attested", action="store_true")
+
+
+def _junit_card_args(sub: argparse.ArgumentParser) -> None:
+    _path(sub, "input", help="JUnit XML report path")
+    snapshot = sub.add_mutually_exclusive_group()
+    snapshot.add_argument("--snapshot", help="immutable Git commit or SHA-256 snapshot")
+    snapshot.add_argument("--git-head", action="store_true", help="use the current Git repository's HEAD")
+    sub.add_argument("--origin", action="append", default=[], help="evidence origin label (repeatable)")
+    sub.add_argument("--valid-until", help="optional UTC expiry horizon (YYYY-MM-DDThh:mm:ssZ)")
+    _path(sub, "--plan", help="optional ci.execution_plan@1 or native plan JSON")
+    sub.add_argument("--evidence-url", help="optional link to the CI run or report artifact for release notes")
+    sub.add_argument("--subject", help="optional subject identifier")
+    sub.add_argument("--domain", help="optional domain label")
+    sub.add_argument("--environment", help="optional environment label")
+    sub.add_argument("--format", choices=("md", "text", "json"), default="md")
+
+
 def _pin_args(pin: argparse.ArgumentParser) -> None:
     for flag in ("--case", "--policy", "--trust"):
         _path(pin, flag)
@@ -132,7 +187,9 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
                                          allow_abbrev=False)
     keelpin_evidence = adapters.add_parser("keelpin-evidence", help="import a Keelpin evidence carrier or JSONL",
                                            allow_abbrev=False)
-    riskweir_evidence = adapters.add_parser("riskweir-evidence", help="import a Riskweir Enterprise evidence carrier",
+    riskweir_evidence = adapters.add_parser("riskweir-evidence", help="import a Riskweir evidence carrier",
+                                           allow_abbrev=False)
+    tarebeam_evidence = adapters.add_parser("tarebeam-evidence", help="import a Tarebeam advisory evidence/1 envelope",
                                            allow_abbrev=False)
     countergreen = adapters.add_parser("countergreen", help="ingest a native replay", allow_abbrev=False)
     shift = adapters.add_parser("shift", help="ingest a population shift audit", allow_abbrev=False)
@@ -142,8 +199,12 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
         "gh-attestation", help="ingest a verified `gh attestation verify` build_provenance result",
         allow_abbrev=False,
     )
-    native_adapters = (git_ci, execution_plan, drift, countergreen, shift, sarif, gh_actions, gh_attestation)
-    for sub in (*native_adapters, drift_evidence, keelpin_evidence, riskweir_evidence):
+    bom = adapters.add_parser(
+        "bom", help="ingest an offline BOM/manifest coherence check against a local artifact",
+        allow_abbrev=False,
+    )
+    native_adapters = (git_ci, execution_plan, drift, countergreen, shift, sarif, gh_actions, gh_attestation, bom)
+    for sub in (*native_adapters, drift_evidence, keelpin_evidence, riskweir_evidence, tarebeam_evidence):
         _format_flags(sub)
         sub.add_argument("--stage", action="store_true",
                          help="copy external native inputs into <case>/artifacts before ingesting")
@@ -173,6 +234,12 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     for flag in ("input", "--case", "--verdict", "--policy", "--ledger", "--checkpoint", "--sig"):
         _path(riskweir_evidence, flag)
     riskweir_evidence.add_argument("--principal", help="principal for the detached --sig")
+    for flag in ("input", "--case"):
+        _path(tarebeam_evidence, flag)
+    tarebeam_evidence.add_argument("--runner", help="target runner to check against observed (runner, model) scope")
+    tarebeam_evidence.add_argument("--model", help="target model to check against observed (runner, model) scope")
+    tarebeam_evidence.add_argument("--require-executable-oracle", action="store_true",
+                                   help="flag if label_reliability.oracle_mode is not executable")
     for sub in (git_ci, execution_plan, sarif, gh_actions):
         _path(sub, "input")
         sub.add_argument("--build-profile")
@@ -196,6 +263,10 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     git_ci.add_argument("--oracle-id", help="optional oracle/dataset identifier for common-cause checks (v2)")
     _path(gh_actions, "--release-json")
     _path(gh_actions, "--release-tag-proof", metavar="PATH", help="local tag-peel JSON (requires --release-json)")
+    gh_actions.add_argument("--expected-workflow",
+                            help="fail closed unless run workflow path/name matches this expected workflow")
+    gh_actions.add_argument("--strict-run-state", action="store_true",
+                            help="do not default omitted run status/conclusion to completed/success")
     _path(gh_attestation, "input", nargs="?", help="pre-captured `gh attestation verify --format json` file")
     _path(gh_attestation, "--artifact", required=True, help="local build artifact file to hash and bind")
     gh_attestation.add_argument("--artifact-name", help="explicit artifact label (default: basename of --artifact)")
@@ -217,6 +288,22 @@ def _ingest_args(ingest: argparse.ArgumentParser) -> None:
     gh_attestation.add_argument("--build-digest")
     gh_attestation.add_argument("--obligation", default="build_provenance")
     gh_attestation.add_argument("--execution-digest")
+    _path(bom, "input", help="local BOM JSON file")
+    _path(bom, "--artifact", required=True, help="local release artifact file to hash and check against the BOM")
+    bom.add_argument("--artifact-name", help="explicit artifact label (default: basename of --artifact)")
+    bom.add_argument("--repo", required=True, help="pinned OWNER/REPO entry selector")
+    bom.add_argument("--tag", help="optional expected release tag")
+    _path(bom, "--checksums", help="optional local SHA256SUMS file to verify alongside the BOM")
+    bom.add_argument("--entries-key", default="entries", help="BOM JSON array field name (default: entries)")
+    bom.add_argument("--repo-field", default="repo")
+    bom.add_argument("--tag-field", default="tag")
+    bom.add_argument("--commit-field", default="commit_sha")
+    bom.add_argument("--artifact-name-field", default="artifact")
+    bom.add_argument("--artifact-digest-field", default="sha256")
+    bom.add_argument("--build-profile")
+    bom.add_argument("--build-digest")
+    bom.add_argument("--obligation", default="bom_coherence")
+    bom.add_argument("--execution-digest")
     _path(drift, "verdict")
     drift.add_argument("--contract")
     drift.add_argument("--case-name", help="select a case inside the native DRIFT verdict")
@@ -239,10 +326,35 @@ def _impact_args(impact: argparse.ArgumentParser) -> None:
     _path(impact, "--receipt", help="find review candidates for an incoming receipt or receipt carrier")
 
 
+def _release_check_args(sub: argparse.ArgumentParser) -> None:
+    _path(sub, "--profile", required=True, help="external assertide.release_profile/1 JSON outside candidate repo")
+    _path(sub, "--bundle-dir", required=True, help="local evidence directory assembled by an external collector")
+    _path(sub, "--trust-config", required=True, help="external assertide.trust_config/1 JSON outside candidate repo")
+    _path(sub, "--out-case", required=True, help="new dossier directory to populate and evaluate offline")
+    sub.add_argument("--subject")
+    sub.add_argument("--snapshot")
+    sub.add_argument("--domain")
+    sub.add_argument("--environment")
+    sub.add_argument("--quantifier")
+    sub.add_argument("--claim-id")
+    timestamp = sub.add_mutually_exclusive_group()
+    timestamp.add_argument("--as-of")
+    timestamp.add_argument("--now", action="store_true")
+    _path(sub, "--sign-key", help="explicit OpenSSH key to sign all staged receipts")
+    sub.add_argument("--sign-principal")
+    sub.add_argument("--sign-issuer-key", action="append", metavar="ISSUER=KEY",
+                     help="sign staged receipts per issuer with explicit OpenSSH keys")
+    sub.add_argument("--allow-runner-attested", action="store_true")
+    sub.add_argument("--max-workers", type=int)
+    sub.add_argument("--format", choices=("brief", "text", "md", "card", "json"), default="brief")
+
+
 _CASE_COMMANDS = {"evaluate", "replay", "handoff", "review"}
 _COMMANDS = {
     "doctor": ("check Python and the local OpenSSH verifier", None),
     "init": ("create a local dossier with an explicit trust policy", _init_args),
+    "init-policy": ("create a validated external trust-config or pinned policy/trust pair", _init_policy_args),
+    "junit-card": ("render a two-column JUnit claim card with release-notes text", _junit_card_args),
     "pin": ("compute or update pinned_policy_digest with explicit confirmation", _pin_args),
     "sign": ("sign a bundle with an explicit OpenSSH key", _sign_args),
     "verify-receipt": ("verify integrity and provenance of a receipt", _verify_receipt_args),
@@ -251,6 +363,7 @@ _COMMANDS = {
     "replay": ("reverify a claim against immutable ledger history", None),
     "handoff": ("report a scoped verdict without modifying history", None),
     "review": ("review a local case in one step (read-only by default)", None),
+    "release-check": ("evaluate a local release/BOM bundle offline from external policy and profile", _release_check_args),
     "ingest": ("read native evidence and emit a receipt bundle", _ingest_args),
     "impact": ("trace changes to verdicts and external decisions", _impact_args),
     "inspect": ("inspect a receipt or ledger without authenticating it", lambda sub: _path(sub, "path")),
@@ -764,6 +877,210 @@ def _init(args: argparse.Namespace) -> tuple[str, dict]:
     return "ok", out
 
 
+def _init_policy(args: argparse.Namespace) -> tuple[str, dict]:
+    from shlex import quote
+
+    from .envelope import QUANTIFIER_RANK
+    from .graph import _validate_policy
+    from .jcs import jcs_bytes, sha256_bytes
+    from .trust import ALLOWED_SSH_KEY_TYPES, load_trust_policy
+
+    if (args.out is None) == (args.case is None):
+        raise ValueError("init-policy requires exactly one of --out (trust_config) or --case (dossier pair)")
+    predicate = args.predicate
+    policy_id = args.policy_id or f"{predicate}-policy"
+    trust_root_id = args.trust_root_id or f"{policy_id}-trust"
+    policy: dict = dict(
+        policy_id=policy_id, predicate=predicate,
+        required_obligations=args.obligation or ["suite_tests"],
+        min_independent_origins=args.min_origins,
+        allow_scope_inclusion=args.allow_scope_inclusion,
+        required_status="established",
+    )
+    if args.build_profile is not None:
+        policy["required_build_profile"] = args.build_profile
+    if args.max_skipped is not None:
+        policy["max_skipped"] = args.max_skipped
+    if args.retry_policy is not None:
+        policy["retry_policy"] = args.retry_policy
+    if args.require_execution_plan:
+        policy["require_execution_plan"] = True
+    if args.independence_mode is not None:
+        policy["independence_mode"] = args.independence_mode
+    if args.require_distinct_oracles:
+        policy["require_distinct_oracles"] = True
+    if args.require_immutable_release:
+        policy["require_immutable_release"] = True
+    if args.same_build_obligation is not None:
+        policy["same_build_obligations"] = args.same_build_obligation
+    if args.riskweir_population is not None:
+        policy["riskweir_population"] = args.riskweir_population
+    for field, values, flag, metavar in (
+        ("obligation_profiles", args.obligation_profile, "--obligation-profile", "OBLIGATION=PROFILE"),
+        ("required_case_ids", args.required_case_id, "--required-case-id", "OBLIGATION=CASE_ID"),
+        ("required_collected_case_ids", args.required_collected_case_id,
+         "--required-collected-case-id", "OBLIGATION=CASE_ID"),
+        ("required_passed_case_ids", args.required_passed_case_id,
+         "--required-passed-case-id", "OBLIGATION=CASE_ID"),
+    ):
+        if values is not None:
+            grouped: dict[str, list[str]] = {}
+            for obligation, item in _policy_pairs(values, flag, metavar):
+                grouped.setdefault(obligation, []).append(item)
+            policy[field] = grouped
+    for field, values, flag in (
+        ("min_collected", args.min_collected, "--min-collected"),
+        ("min_distinct_executed", args.min_distinct_executed, "--min-distinct-executed"),
+    ):
+        if values is not None:
+            counts: dict[str, int] = {}
+            for obligation, count in _policy_pairs(values, flag, "OBLIGATION=COUNT"):
+                try:
+                    minimum = int(count)
+                except ValueError as exc:
+                    raise ValueError(f"{flag} requires an integer COUNT") from exc
+                if counts.setdefault(obligation, minimum) != minimum:
+                    raise ValueError(f"conflicting {flag} counts for {obligation}")
+            policy[field] = counts
+
+    policy_raw = jcs_bytes(policy)
+    _validate_policy(policy_raw)
+    pin = sha256_bytes(policy_raw)
+
+    profiles = args.profile or list(_INIT_PROFILES)
+    issuer: dict = dict(
+        principals=[] if args.principal is None else [args.principal],
+        public_keys=[],
+        allowed_profiles=profiles,
+        allowed_origins=args.origin,
+    )
+    if args.subject:
+        issuer["allowed_subjects"] = args.subject
+    if args.domain:
+        issuer["allowed_domains"] = [args.domain]
+    algorithms: list[str] = []
+    if args.pubkey is not None:
+        if not args.principal:
+            raise ValueError("--principal is required with --pubkey")
+        if not args.pubkey.is_file():
+            raise ValueError(f"--pubkey must be a regular file: {args.pubkey}")
+        lines = args.pubkey.read_bytes().strip().splitlines()
+        fields = lines[0].split(maxsplit=2) if len(lines) == 1 else []
+        if len(fields) < 2 or (algorithm := fields[0].decode("ascii")) not in ALLOWED_SSH_KEY_TYPES:
+            raise ValueError("--pubkey must contain a supported OpenSSH public key")
+        issuer["public_keys"].append(dict(
+            key_id=f"{args.issuer}-k1" if args.key_id is None else args.key_id,
+            algorithm=algorithm,
+            key=b" ".join(fields[:2]).decode("ascii"),
+        ))
+        algorithms.append(algorithm)
+    else:
+        if args.key_id is not None:
+            raise ValueError("--key-id requires --pubkey")
+        issuer["runner_attested_profiles"] = profiles
+
+    trust_section = dict(
+        allowed_algorithms=algorithms,
+        trusted_origins=args.origin,
+        issuers={args.issuer: issuer},
+        pinned_policy_digest=pin,
+    )
+    trust_raw = jcs_bytes(dict(schema="assertide.trust/1", trust_root_id=trust_root_id, **trust_section))
+    load_trust_policy(trust_raw, policy_bytes=policy_raw)
+
+    if args.out is not None:
+        scope_defaults: dict[str, str] = {}
+        if args.domain:
+            scope_defaults["domain"] = args.domain
+        if args.environment:
+            scope_defaults["environment"] = args.environment
+        if args.quantifier:
+            if args.quantifier not in QUANTIFIER_RANK:
+                raise ValueError(f"unknown --quantifier: {args.quantifier}")
+            scope_defaults["quantifier"] = args.quantifier
+        config: dict = dict(
+            schema="assertide.trust_config/1",
+            trust_root_id=trust_root_id,
+            policy=policy,
+            trust=trust_section,
+        )
+        if scope_defaults:
+            config["scope_defaults"] = scope_defaults
+        config_raw = jcs_bytes(config) + b"\n"
+        _write_target(args.out, replace=args.force)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(args.out, config_raw, replace=args.force)
+        next_cmd = (
+            f"assertide init --out <dossier> --subject <subject> --git-head --now "
+            f"--trust-config {quote(str(args.out))}"
+        )
+        return "ok", dict(
+            mode="trust_config",
+            created_paths=[str(args.out)],
+            trust_root_id=trust_root_id,
+            pinned_policy_digest=pin,
+            config_digest=sha256_bytes(config_raw),
+            next_command=next_cmd,
+            owner_decision=None,
+            action_authority="none",
+        )
+
+    args.case.mkdir(parents=True, exist_ok=True)
+    policy_path, trust_path = args.case / "policy.json", args.case / "trust_policy.json"
+    _write_target(policy_path, replace=args.force)
+    _write_target(trust_path, replace=args.force)
+    _atomic_write(policy_path, policy_raw, replace=args.force)
+    _atomic_write(trust_path, trust_raw, replace=args.force)
+    next_cmd = f"assertide review --case {quote(str(args.case))} --format card"
+    return "ok", dict(
+        mode="case_pair",
+        created_paths=[str(policy_path), str(trust_path)],
+        trust_root_id=trust_root_id,
+        pinned_policy_digest=pin,
+        next_command=next_cmd,
+        owner_decision=None,
+        action_authority="none",
+    )
+
+
+def _junit_card(args: argparse.Namespace) -> tuple[str, dict]:
+    from .adapters import AdapterError
+    from .cards import build_junit_card
+    from .envelope import validate_utc
+
+    if args.valid_until is not None and validate_utc(args.valid_until) is None:
+        raise ValueError("--valid-until must be a UTC timestamp (YYYY-MM-DDThh:mm:ssZ)")
+    snapshot = _git_head() if args.git_head else args.snapshot
+    try:
+        card = build_junit_card(
+            args.input,
+            snapshot=snapshot,
+            origins=args.origin,
+            valid_until=args.valid_until,
+            plan_path=args.plan,
+            evidence_url=args.evidence_url,
+            subject=args.subject,
+            domain=args.domain,
+            environment=args.environment,
+        )
+    except AdapterError as exc:
+        return "quarantined", dict(
+            kind="junit_card",
+            advisory=True,
+            owner_decision=None,
+            action_authority="none",
+            classification="quarantined",
+            reasons=[str(exc)],
+            can_claim=["Nessuna dichiarazione ammissibile: report JUnit rifiutato o incompleto."],
+            missing_for_more=[f"Report JUnit XML valido con elementi <testcase>: {exc}"],
+            release_notes_sentence=f"Report JUnit non ammissibile ({exc}); nessuna dichiarazione consentita. action_authority: none.",
+            evidence_refs=[str(args.input)],
+            origins=list(args.origin or ()),
+            expiry_horizon=args.valid_until or "non fissata",
+        )
+    return "ok", card
+
+
 def _pin(args: argparse.Namespace) -> tuple[str, dict]:
     from .graph import _validate_policy
     from .jcs import jcs_bytes, load_strict_json, sha256_bytes
@@ -1149,7 +1466,7 @@ def _ingest(args: argparse.Namespace) -> tuple[str, dict]:
         raise AdapterDisabledError("adapter_disabled: drift adapter is disabled")
     trust, dossier_inputs = _resolve_ingest_case(args)
     native = {name: path for name in ("input", "verdict", "record", "receipt", "blob", "audit", "release_json",
-                                     "release_tag_proof",
+                                     "release_tag_proof", "checksums",
                                      "artifact", "report", "lock", "plan", "policy", "ledger", "checkpoint")
               if (path := getattr(args, name, None)) is not None}
     artifact_files = _artifact_files(getattr(args, "artifact_file", None))
@@ -1266,6 +1583,13 @@ def _ingest_native(args: argparse.Namespace, trust: object, artifact_files: dict
         return ingest_riskweir_evidence(args.input, verdict=args.verdict, policy=args.policy, ledger=args.ledger,
                                         checkpoint=args.checkpoint, signature=args.sig, principal=args.principal,
                                         disabled=args.disable_adapter)
+    if args.adapter == "tarebeam-evidence":
+        from .adapters.tarebeam import ingest_tarebeam_evidence
+
+        return ingest_tarebeam_evidence(
+            args.input, target_runner=args.runner, target_model=args.model,
+            require_executable_oracle=args.require_executable_oracle, disabled=args.disable_adapter,
+        )
     options = dict(
         subject_id=args.subject, snapshot=args.snapshot, domain=args.domain,
         environment=args.environment, quantifier=args.quantifier, issuer=args.issuer,
@@ -1316,7 +1640,23 @@ def _ingest_native(args: argparse.Namespace, trust: object, artifact_files: dict
         from .adapters.gh_actions import ingest_gh_actions
 
         return ingest_gh_actions(args.input, release_path=args.release_json,
-                                 release_tag_proof_path=args.release_tag_proof, **options)
+                                 release_tag_proof_path=args.release_tag_proof,
+                                 expected_workflow=args.expected_workflow,
+                                 require_explicit_run_state=args.strict_run_state, **options)
+    if args.adapter == "bom":
+        from .adapters.bom import ingest_bom_coherence
+
+        for name in ("build_profile", "build_digest", "obligation"):
+            if (value := getattr(args, name)) is not None:
+                options[name] = value
+        return ingest_bom_coherence(
+            args.input, artifact_path=args.artifact, artifact_name=args.artifact_name,
+            repo=args.repo, tag=args.tag, checksums_path=args.checksums,
+            entries_key=args.entries_key, repo_field=args.repo_field, tag_field=args.tag_field,
+            commit_field=args.commit_field, artifact_name_field=args.artifact_name_field,
+            artifact_digest_field=args.artifact_digest_field,
+            execution_digest=args.execution_digest, **options,
+        )
     if args.adapter == "gh-attestation":
         from .adapters.gh_attestation import ingest_gh_attestation
 
@@ -1408,6 +1748,25 @@ def _inspect(path: Path) -> tuple[str, dict]:
         state = ("advisory" if any_adv else "valid") if all_ok else "quarantined"
         return state, dict(kind="receipt_bundle", integrity="valid" if all_ok else "invalid",
                            count=len(items), items=items, authenticated=False)
+    if isinstance(body, dict) and body.get("profile") == "tarebeam.eval@1":
+        from .tarebeam import evaluate_tarebeam_claim, validate_tarebeam_evidence
+
+        valid, doc, errors = validate_tarebeam_evidence(raw)
+        if not valid or doc is None:
+            return "quarantined", dict(
+                kind="tarebeam_evidence", integrity="invalid", profile="tarebeam.eval@1",
+                reasons=errors, authenticated=False, owner_decision=None, action_authority="none",
+            )
+        summary = evaluate_tarebeam_claim(doc)
+        return "advisory", dict(
+            kind="tarebeam_evidence", integrity="valid", profile="tarebeam.eval@1",
+            envelope_sha256=summary["envelope_sha256"],
+            claim_scope=summary["claim_scope"],
+            trace_integrity=summary["trace_integrity"],
+            label_reliability=summary["label_reliability"],
+            reasons=summary["reasons"],
+            authenticated=False, owner_decision=None, action_authority="none",
+        )
     declared = None
     bad_carrier = False
     if isinstance(body, dict) and "body" in body:
@@ -1433,6 +1792,10 @@ def _run(args: argparse.Namespace, started: float) -> tuple[str, dict]:
         return _doctor(started)
     if args.command == "init":
         return _init(args)
+    if args.command == "init-policy":
+        return _init_policy(args)
+    if args.command == "junit-card":
+        return _junit_card(args)
     if args.command == "pin":
         return _pin(args)
     if args.command == "sign":
@@ -1454,6 +1817,14 @@ def _run(args: argparse.Namespace, started: float) -> tuple[str, dict]:
         return _evaluate_bundle(args)
     if args.command in {"handoff", "review"}:
         return _handoff(args)
+    if args.command == "release-check":
+        from .release_check import run_release_check
+
+        return run_release_check(
+            args, init_fn=_init, ingest_fn=_ingest, sign_fn=_sign,
+            handoff_fn=_handoff, resolve_case_fn=_resolve_case,
+            candidate_roots_fn=_candidate_roots,
+        )
     if args.command == "ingest":
         return _ingest(args)
     if args.command == "inspect":
@@ -1532,8 +1903,9 @@ def _badge(state: str, color: bool) -> str:
 
 def _human(command: str, state: str, result: dict, *, color: bool) -> None:
     badge = _badge(state, color)
-    if command == "init":
-        print(f"{badge} · dossier initialized · {result['pinned_policy_digest']}")
+    if command in {"init", "init-policy"}:
+        label = "policy & trust initialized" if command == "init-policy" else "dossier initialized"
+        print(f"{badge} · {label} · {result['pinned_policy_digest']}")
         _bullet("Created paths", result["created_paths"])
         print("Next: " + _safe(result["next_command"]))
         return
@@ -1915,15 +2287,27 @@ def main(argv: list[str] | None = None) -> int:
         args = _parser(arguments).parse_args(arguments)
         if args.version:
             raise ValueError("--version must be used without a subcommand")
-        report = args.command in {"handoff", "review"}
-        json_output = getattr(args, "json", False) or (report and args.format == "json")
+        report = args.command in {"handoff", "review", "release-check"}
+        json_output = (
+            getattr(args, "json", False)
+            or (report and args.format == "json")
+            or (args.command == "junit-card" and args.format == "json")
+        )
         state, result = _run(args, started)
         if json_output:
             _json(result)
         elif args.command == "ingest" and args.out is None and args.append_bundle is None:
-            _json(result["receipts"])
+            _json(result if args.adapter == "tarebeam-evidence" else result["receipts"])
+        elif args.command == "junit-card":
+            from .cards import render_card_markdown, render_card_text
+
+            print(render_card_markdown(result) if args.format == "md" else render_card_text(result))
         elif report and args.format == "brief":
             print(_brief_card(result))
+        elif report and args.format == "card":
+            from .cards import build_review_card, render_card_markdown
+
+            print(render_card_markdown(build_review_card(result)))
         else:
             color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and not getattr(args, "no_color", False)
             if report:

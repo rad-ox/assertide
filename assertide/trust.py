@@ -840,6 +840,8 @@ def verify_receipt(
         if issuer.allowed_origins is not None and not origins <= issuer.allowed_origins:
             return result("quarantined", "rejected", "issuer_origin_unauthorized")
     if signature is not None:
+        if profile == RISKWEIR_PROFILE and body["result"].get("advisory") is True:
+            return result("advisory", "unsigned", "producer_advisory_only")
         if principal is None and len(issuer.principals) == 1:
             principal = issuer.principals[0]
         if principal is None or principal not in issuer.principals:
@@ -853,6 +855,8 @@ def verify_receipt(
             "quarantined", "rejected", code, key_id=key)
     if runner_attested is True and profile != RISKWEIR_PROFILE and profile in issuer.runner_attested_profiles:
         return result("admissible", "protected_runner")
+    if profile == RISKWEIR_PROFILE and body["result"].get("advisory") is True:
+        return result("advisory", "unsigned", "unsigned_advisory", "producer_advisory_only")
     return result("advisory", "unsigned", "unsigned_advisory")
 
 

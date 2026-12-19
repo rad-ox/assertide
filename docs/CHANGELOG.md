@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0 (2026-12-19)
+
+- **Offline release verification & BOM coherence (`ci.bom_coherence@1`):** Added generic offline `ci.bom_coherence@1` (`assertide ingest bom`), one-shot offline `assertide release-check` composition (`ci.gh_actions` + `ci.gh_attestation` + `ci.bom_coherence`), workflow/state guards (`--expected-workflow`, `--strict-run-state`) on `gh-actions`, observed-vs-expected diagnostics on `gh-attestation`, external GitHub release collector (`examples/release-bundle/collect_gh_release.py`), and external multi-repo batch runner (`batch_release_check.py`).
+- **Full suite interop & deterministic release compatibility matrix:** Registered `intentweld.disambiguation@1`, `tarebeam.eval@1`, Free advisory carriers, and `ci.bom_coherence@1` in the deterministic compatibility matrix (`docs/compatibility-matrix.md` + `scripts/check_compat_matrix.py`), with modular live interop tests across sibling tools.
+- **UX & Action ergonomics:** Added `assertide init-policy`, JUnit claim card & J1–J11 parity matrix, 6-tool selector, and updated `SKILL.md` within the 1,500-token budget.
+
 ## v0.2.0 (2026-12-14)
 
 - **Epistemic hardening & prospective plans:** Decouple `ingest git-ci --case` quantifier from `claim.json`; enforce `profile_capability_quantifiers` pre-signing and in `check_verdict_certificate`; add `ci.test_run@2` (distinct collected/executed/passed per-ID census, `retry_policy`, `execution_identity`, `oracle_id`, `plan_digest`) and `ci.execution_plan@1` (`ingest execution-plan` with `expected_cases` and `expected_groups` completeness checks via `execution_identity.group`, `missing_expected_groups`, `authorized_exclusions`, and `check_verdict_certificate` verification).

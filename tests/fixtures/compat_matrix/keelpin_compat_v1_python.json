@@ -1,0 +1,86 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:f4d5039419cf3207fee358e2d4659a64160bf369847966f90a7a8abffccfb46f",
+      "policy": "sha256:34821a5ce3a1d8beb42827bea35a1f47c535806a689e42184c9a7c6e50804794"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to the tested python/pip matrix."
+    ],
+    "native": [
+      {
+        "digest": "sha256:34821a5ce3a1d8beb42827bea35a1f47c535806a689e42184c9a7c6e50804794",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:1a67ba8e93d4b98cbb55dc7de0e90f2f5bad9b79adaccf07d3a06e88f975fad4",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@1",
+    "result": {
+      "action_authority": "none",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "dependency": "invoice-calc",
+      "ecosystem": "python",
+      "material_limits": [
+        "Applies only to the tested python/pip matrix."
+      ],
+      "mode": "compare",
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "pip",
+      "removable_on_tested_matrix": null,
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "base": {
+            "version": "1.0.0"
+          },
+          "candidate": {
+            "version": "1.0.2"
+          },
+          "environment": "py3-any",
+          "property_id": "rounding-invariant",
+          "reason": "property_preserved",
+          "status": "preservato"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "invoice-calc",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "py3-any",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "python",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:9e089de11722e2fd017bbf915f6c0462ef087a17b1e35c794dd630080e5125c5",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"invoice-calc\"},\"ecosystem\":\"python\",\"package_manager\":\"pip\",\"pinned_versions\":[{\"version\":\"1.0.0\"},{\"version\":\"1.0.2\"}],\"schema\":\"keelpin.lock/1\"}",
+    "report": "{\"action_authority\":\"none\",\"completion_state\":\"completed\",\"consumer\":{\"candidate_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lock_sha256\":\"sha256:34821a5ce3a1d8beb42827bea35a1f47c535806a689e42184c9a7c6e50804794\"},\"execution_manifest\":{\"ecosystem\":\"python\",\"package_manager\":\"pip\",\"runtime\":\"python-pinned\"},\"limitations\":[\"Applies only to the tested python/pip matrix.\"],\"matrix\":[{\"base\":{\"version\":\"1.0.0\"},\"candidate\":{\"version\":\"1.0.2\"},\"environment\":\"py3-any\",\"property_id\":\"rounding-invariant\",\"reason\":\"property_preserved\",\"status\":\"preservato\"}],\"mode\":\"compare\",\"owner_decision\":null,\"schema\":\"keelpin.compare/1\",\"scope\":{\"base_version\":\"1.0.0\",\"candidate_version\":\"1.0.2\",\"dependency\":\"invoice-calc\",\"ecosystem\":\"python\",\"environments\":[\"py3-any\"],\"package_manager\":\"pip\",\"quantifier\":\"tested_cases\"},\"summary\":{\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"removable_on_tested_matrix\":null,\"total_cells\":1},\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "pip",
+  "producer": "keelpin",
+  "producer_version": "0.2.0"
+}

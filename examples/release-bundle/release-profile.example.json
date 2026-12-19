@@ -1,0 +1,52 @@
+{
+  "schema": "assertide.release_profile/1",
+  "repo": "acme/example-lib",
+  "tag": "v1.0.0",
+  "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "as_of": "2026-01-15T12:00:00Z",
+  "workflows": [
+    {
+      "obligation": "ci_workflow",
+      "run_file": "ci-run.json",
+      "expected_workflow": ".github/workflows/ci.yml",
+      "require_explicit_run_state": true,
+      "issuer": "org-ci",
+      "origins": ["origin:ci"]
+    },
+    {
+      "obligation": "release_workflow",
+      "run_file": "release-run.json",
+      "expected_workflow": ".github/workflows/release.yml",
+      "release_file": "release.json",
+      "release_tag_proof_file": "tag-proof.json",
+      "require_explicit_run_state": true,
+      "issuer": "org-ci",
+      "origins": ["origin:ci"]
+    }
+  ],
+  "attestations": [
+    {
+      "obligation": "build_provenance",
+      "artifact_file": "example-lib-1.0.0.tar.gz",
+      "attestation_file": "example-lib-1.0.0.gh-attestation.json",
+      "signer_workflow": "https://github.com/acme/.github/.github/workflows/release-reusable.yml@cccccccccccccccccccccccccccccccccccccccc",
+      "signer_digest": "cccccccccccccccccccccccccccccccccccccccc",
+      "issuer": "org-provenance",
+      "origins": ["origin:gh-attestation"]
+    }
+  ],
+  "bom": {
+    "obligation": "bom_coherence",
+    "bom_file": "bom.json",
+    "artifact_file": "example-lib-1.0.0.tar.gz",
+    "checksums_file": "SHA256SUMS",
+    "entries_key": "entries",
+    "repo_field": "repo",
+    "tag_field": "tag",
+    "commit_field": "commit_sha",
+    "artifact_name_field": "artifact",
+    "artifact_digest_field": "sha256",
+    "issuer": "org-bom",
+    "origins": ["origin:bom"]
+  }
+}

@@ -702,7 +702,7 @@ def _age(body: dict, now: str) -> str | None:
 
 
 def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None,
-          retry_policy: str = "forbid") -> tuple[str | None, str | None]:
+          retry_policy: str = "forbid", riskweir_population: str | None = None) -> tuple[str | None, str | None]:
     profile, result = body["profile"], body["result"]
     obligation = result.get("obligation")
     if profile in _CI_RUN_PROFILES:
@@ -730,7 +730,7 @@ def _vote(body: dict, *, max_skipped: int = 0, quantifier: str | None = None,
     elif profile in KEELPIN_PROFILES:
         return _keelpin_vote(body)
     elif profile == RISKWEIR_PROFILE:
-        return _riskweir_vote(body)
+        return _riskweir_vote(body, requested_population=riskweir_population)
     # Countergreen can contest a claim but never votes on an obligation.
     return None, None
 
@@ -1488,7 +1488,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
 
     votes = {rid: _vote(body, max_skipped=policy.get("max_skipped", 0),
                         quantifier=subject["scope"]["quantifier"],
-                        retry_policy=policy.get("retry_policy", "forbid"))
+                        retry_policy=policy.get("retry_policy", "forbid"),
+                        riskweir_population=policy.get("riskweir_population"))
              if body["profile"] in KNOWN_PROFILES else (None, None)
              for rid, body in bodies.items()}
     replays = {rid for rid in admissible if bodies[rid]["profile"] in _COUNTERGREEN_PROFILES
@@ -1597,7 +1598,8 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                           "provenance_not_test_or_drift_proof",
                           "keelpin_incomplete", "keelpin_not_verified", "baseline_not_demonstrated",
                           "keelpin_scope_incomplete", "keelpin_variant_unconfirmed", "keelpin_activation_unconfirmed",
-                          "unattributable_consumer_change", "riskweir_continue", "riskweir_unanchored_crossing"}:
+                          "unattributable_consumer_change", "riskweir_continue", "riskweir_unanchored_crossing",
+                          "riskweir_claim_restricted", "riskweir_prefix_incomplete"}:
                 reasons.add(vote)
                 if covers:
                     diagnostics_qualified.add(rid)
@@ -1837,6 +1839,14 @@ def judge_dossier(dossier: AdmittedDossier, claim_bytes: bytes, policy_bytes: by
                             notes.add(f"drift.{key}: {', '.join(res[key])}")
                 if rid in admissible and body["profile"] in KEELPIN_PROFILES:
                     notes.update(body["result"]["material_limits"])
+                if rid in admissible and body["profile"] == RISKWEIR_PROFILE:
+                    res = body["result"]
+                    if eff_pop := res.get("effective_population"):
+                        notes.add(f"riskweir.effective_population: {eff_pop}")
+                    if res.get("claim_restricted") is True:
+                        notes.add("riskweir.claim_restricted: true")
+                    if res.get("restriction_reasons"):
+                        notes.add(f"riskweir.restriction_reasons: {', '.join(res['restriction_reasons'])}")
         return sorted(notes)
 
     keys = sorted({key for rid in used for key in dossier.verified_key_ids[rid]})

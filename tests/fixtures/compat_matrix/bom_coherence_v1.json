@@ -1,0 +1,67 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:42addeaf4ae18d8c3b38e107ba2c364c74eb16374d1d316bc2b6f26e1a160000",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "org-bom",
+    "limitations": [
+      "bom_coherence checks manifest-to-artifact and commit consistency only, not suite_tests, DRIFT, or Sigstore build_provenance"
+    ],
+    "native": [
+      {
+        "digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+        "media_type": "application/octet-stream",
+        "role": "artifact:release.tar.gz"
+      },
+      {
+        "digest": "sha256:42addeaf4ae18d8c3b38e107ba2c364c74eb16374d1d316bc2b6f26e1a160000",
+        "media_type": "application/json",
+        "role": "bom"
+      },
+      {
+        "digest": "sha256:2c02423d74ff230fe2768ea513aa8d9092b5e8a673b814ed330fdbd105a23cdb",
+        "media_type": "text/plain",
+        "role": "checksums"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "origin:bom"
+    ],
+    "profile": "ci.bom_coherence@1",
+    "result": {
+      "artifact_digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+      "artifact_name": "release.tar.gz",
+      "bom_commit": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "build_digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+      "checksums_verified": true,
+      "obligation": "bom_coherence",
+      "outcome": "pass",
+      "repo": "rad-ox/assertide",
+      "tag": "v0.2.0"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:4bed2c60acc3022731dcfae4de4b2162ebafe467064cb8f84ba3a66d49709236",
+  "native_files": {
+    "artifact:release.tar.gz": "deterministic-release-archive-v0.2.0\n",
+    "bom": "{\"entries\":[{\"artifact\":\"release.tar.gz\",\"commit_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"repo\":\"rad-ox/assertide\",\"sha256\":\"9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac\",\"tag\":\"v0.2.0\"}]}",
+    "checksums": "9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac  release.tar.gz\n"
+  },
+  "producer": "release_bom",
+  "producer_version": "offline-bom-v1"
+}

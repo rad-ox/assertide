@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Pin rad-ox/assertide to a release commit SHA in production.
-      - uses: rad-ox/assertide@main
+      # Pin rad-ox/assertide to a release tag or commit SHA in production.
+      - uses: rad-ox/assertide@v0.3.0
         with:
           case-dir: path/to/dossier
           format: brief

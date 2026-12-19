@@ -1,0 +1,65 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:2b99787a857b2527ae4285191cee2e7f148135c5bef324e1ae81776afd92fa16",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "org-attestation",
+    "limitations": [
+      "build_provenance attests artifact build origin only, not suite_tests or DRIFT verification"
+    ],
+    "native": [
+      {
+        "digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+        "media_type": "application/octet-stream",
+        "role": "artifact:release.tar.gz"
+      },
+      {
+        "digest": "sha256:2b99787a857b2527ae4285191cee2e7f148135c5bef324e1ae81776afd92fa16",
+        "media_type": "application/json",
+        "role": "gh_attestation"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "origin:gh-attestation"
+    ],
+    "profile": "ci.gh_attestation@1",
+    "result": {
+      "artifact_digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+      "artifact_name": "release.tar.gz",
+      "build_digest": "sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac",
+      "obligation": "build_provenance",
+      "oidc_issuer": "https://token.actions.githubusercontent.com",
+      "outcome": "pass",
+      "predicate_type": "https://slsa.dev/provenance/v1",
+      "signer_digest": "dddddddddddddddddddddddddddddddddddddddd",
+      "signer_workflow": "https://github.com/rad-ox/assertide/.github/workflows/release.yml@refs/tags/v0.2.0",
+      "source_commit": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_repo": "rad-ox/assertide",
+      "verification_source": "gh_cli_verified",
+      "verified_timestamps": 1
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:3c77c4203cfdd50e6b029a76bee897e7197487d6bfe8ee42ab67233737d2e19a",
+  "native_files": {
+    "artifact:release.tar.gz": "deterministic-release-archive-v0.2.0\n",
+    "gh_attestation": "{\"artifact_digest\":\"sha256:9ed76c178fb8f02b8c0bca842cea934c75c39b554513b4e69eb8fbf7b7a41cac\",\"source_commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_repo\":\"rad-ox/assertide\",\"verified\":true}"
+  },
+  "producer": "github_artifact_attestation",
+  "producer_version": "slsa-v1"
+}

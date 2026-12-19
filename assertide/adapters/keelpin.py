@@ -33,7 +33,14 @@ def ingest_keelpin_evidence(path, *, report=None, lock=None, plan=None, signatur
     for number, row in records:
         try:
             document = load_strict_json(row)
-            wrapped = isinstance(document, dict) and document.keys() == {"id", "body"}
+            wrapped = isinstance(document, dict) and document.keys() in (
+                {"id", "body"}, {"id", "body", "advisory", "custody"},
+            )
+            if wrapped and "advisory" in document:
+                if (type(document["advisory"]) is not bool
+                        or document["custody"] not in {"none", "sshsig", "fleet"}
+                        or (document["custody"] == "none" and document["advisory"] is not True)):
+                    raise AdapterError("invalid carrier advisory or custody metadata")
             body = document["body"] if wrapped else document
             declared = document["id"] if wrapped else None
             if wrapped and not isinstance(declared, str):

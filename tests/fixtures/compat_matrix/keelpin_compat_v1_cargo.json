@@ -1,0 +1,86 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:9005029a7c66dda315891b12e4fcc29dcad060838f2b33dcc8fb7aab57491072",
+      "policy": "sha256:f0f045786cd24fca3094ed589f1758fb7787a64dc59de419ba677f865fa692eb"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to the tested cargo/cargo matrix."
+    ],
+    "native": [
+      {
+        "digest": "sha256:f0f045786cd24fca3094ed589f1758fb7787a64dc59de419ba677f865fa692eb",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:0595aa99b87372ac5a089fc86b686eb03ce020c30089698561cf429bb4808a02",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@1",
+    "result": {
+      "action_authority": "none",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "dependency": "decimal-crate",
+      "ecosystem": "cargo",
+      "material_limits": [
+        "Applies only to the tested cargo/cargo matrix."
+      ],
+      "mode": "compare",
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "cargo",
+      "removable_on_tested_matrix": null,
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "base": {
+            "version": "1.0.0"
+          },
+          "candidate": {
+            "version": "1.0.2"
+          },
+          "environment": "rust-stable-linux",
+          "property_id": "rounding-invariant",
+          "reason": "property_preserved",
+          "status": "preservato"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "decimal-crate",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "rust-stable-linux",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "cargo",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:590e97b5bf7eba33083b881383459d9cd6db48dcf11dad0d19f6df9ff7a56491",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"decimal-crate\"},\"ecosystem\":\"cargo\",\"package_manager\":\"cargo\",\"pinned_versions\":[{\"version\":\"1.0.0\"},{\"version\":\"1.0.2\"}],\"schema\":\"keelpin.lock/1\"}",
+    "report": "{\"action_authority\":\"none\",\"completion_state\":\"completed\",\"consumer\":{\"candidate_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lock_sha256\":\"sha256:f0f045786cd24fca3094ed589f1758fb7787a64dc59de419ba677f865fa692eb\"},\"execution_manifest\":{\"ecosystem\":\"cargo\",\"package_manager\":\"cargo\",\"runtime\":\"cargo-pinned\"},\"limitations\":[\"Applies only to the tested cargo/cargo matrix.\"],\"matrix\":[{\"base\":{\"version\":\"1.0.0\"},\"candidate\":{\"version\":\"1.0.2\"},\"environment\":\"rust-stable-linux\",\"property_id\":\"rounding-invariant\",\"reason\":\"property_preserved\",\"status\":\"preservato\"}],\"mode\":\"compare\",\"owner_decision\":null,\"schema\":\"keelpin.compare/1\",\"scope\":{\"base_version\":\"1.0.0\",\"candidate_version\":\"1.0.2\",\"dependency\":\"decimal-crate\",\"ecosystem\":\"cargo\",\"environments\":[\"rust-stable-linux\"],\"package_manager\":\"cargo\",\"quantifier\":\"tested_cases\"},\"summary\":{\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"removable_on_tested_matrix\":null,\"total_cells\":1},\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "cargo",
+  "producer": "keelpin",
+  "producer_version": "0.2.0"
+}

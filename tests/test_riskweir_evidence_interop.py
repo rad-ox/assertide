@@ -20,7 +20,16 @@ from assertide.trust import find_ssh_keygen, load_trust_policy
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RISKWEIR = ROOT.parent / "riskweir"
+
+
+def _resolve_riskweir_repo() -> Path:
+    if env := os.environ.get("RISKWEIR_REPO"):
+        return Path(env)
+    return ROOT.parent / "riskweir"
+
+
+RISKWEIR = _resolve_riskweir_repo()
+PRODUCER = RISKWEIR / "scripts" / "riskweir.py"
 ENTERPRISE = RISKWEIR / "riskweir_enterprise" / "evidence.py"
 NOW = "2026-12-11T12:00:00Z"
 ISSUER = "riskweir-ci"
@@ -99,10 +108,13 @@ class RiskweirEvidenceInteropTests(unittest.TestCase):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.key)],
                        check=True, timeout=30)
 
-    def judge(self, carriers, body, *, obligation=None, subject=None, predicate=PREDICATE, artifacts=None):
+    def judge(self, carriers, body, *, obligation=None, subject=None, predicate=PREDICATE, artifacts=None,
+              riskweir_population=None):
         policy = dict(policy_id="p", predicate=predicate,
                       required_obligations=[obligation or sequential_obligation(body)],
                       min_independent_origins=1, allow_scope_inclusion=True, required_status="established")
+        if riskweir_population is not None:
+            policy["riskweir_population"] = riskweir_population
         policy_bytes = jcs_bytes(policy)
         pubkey = self.key.with_suffix(".pub")
         trust = load_trust_policy(jcs_bytes(dict(
@@ -248,3 +260,330 @@ class RiskweirEvidenceInteropTests(unittest.TestCase):
                 self.assertEqual(output["receipts"][0]["body"], producer_doc["body"])
                 self.assertEqual(self.judge(json.loads(bundle.read_bytes()), producer_doc["body"],
                                             artifacts=case / "artifacts")["decision"], decision)
+
+    def r1_fixture(
+        self,
+        *,
+        declared_population="all_attempted_units",
+        effective_population="evaluable_responses_only_sensitive_to_missingness",
+        verdict_changed=True,
+        prefix_complete=True,
+        custody="sshsig",
+        advisory=False,
+    ):
+        body, data = self.fixture("soglia_superata", replayed=True, anchored=True)
+        policy = json.loads(data["policy"])
+        policy["observation_policy"] = {
+            "claim_scope": declared_population,
+            "on_timeout": "unobservable",
+            "on_runner_error": "unobservable",
+            "on_scorer_error": "unobservable",
+        }
+        native_policy = json.dumps(policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        policy_digest = sha256_bytes(native_policy)
+        verdict_doc = json.loads(data["verdict"])
+        verdict_doc["policy_digest"] = policy_digest
+        verdict_doc["observation"] = {"claim_scope": declared_population}
+        verdict_doc["sensitivity"] = {
+            "method": "missing_as_failure",
+            "unobservable_trials": 3 if verdict_changed else 0,
+            "primary_verdict_m_null": "soglia_superata",
+            "prudent_verdict_m_fail": "prosegui" if verdict_changed else "soglia_superata",
+            "verdict_changed": verdict_changed,
+            "claim_limited": effective_population != declared_population,
+            "declared_claim_scope": declared_population,
+            "effective_claim_scope": effective_population,
+        }
+        verdict_doc["assignment"] = {
+            "queued_out_of_order_trials": 0 if prefix_complete else 1,
+            "expired_missing_units": [],
+        }
+        cp = json.loads(data["checkpoint"])
+        cp["policy_digest"] = policy_digest
+        data = {
+            "policy": native_policy + b"\n",
+            "verdict": jcs_bytes(verdict_doc),
+            "ledger": data["ledger"],
+            "checkpoint": jcs_bytes(cp),
+        }
+        reasons = []
+        if verdict_changed:
+            reasons.append("missingness_sensitivity_verdict_flip")
+        if declared_population == "all_attempted_units" and effective_population != "all_attempted_units":
+            reasons.append("claim_scope_limited_by_missingness")
+        if not prefix_complete:
+            reasons.append("assignment_prefix_incomplete")
+        scope_blocks = declared_population == "all_attempted_units" and (
+            effective_population != "all_attempted_units" or not prefix_complete
+        )
+        body["context"] = {"policy": policy_digest, "execution": sha256_bytes(data["ledger"]), "custody": "none"}
+        body["native"] = [
+            {"role": role, "media_type": MEDIA_TYPES[role], "digest": sha256_bytes(raw)}
+            for role, raw in sorted(data.items())
+        ]
+        body["result"].update({
+            "positive_support": not scope_blocks,
+            "declared_population": declared_population,
+            "effective_population": effective_population,
+            "claim_restricted": bool(reasons),
+            "restriction_reasons": reasons,
+            "missingness_sensitivity": verdict_doc["sensitivity"],
+            "prefix_complete": prefix_complete,
+            "head_anchored": True,
+            "custody": custody,
+            "advisory": advisory,
+        })
+        return body, data
+
+    @SKIP_SSH
+    def test_r1_scope_blocks_all_attempted_units_but_allows_explicit_evaluable_only(self):
+        """R1 structured scope reader defers all_attempted_units when restricted or prefix incomplete."""
+        self.generate_key()
+        # Case 1: M_null crosses, M_fail stays prosegui -> restricted to evaluable_responses_only_sensitive_to_missingness.
+        body, data = self.r1_fixture(
+            declared_population="all_attempted_units",
+            effective_population="evaluable_responses_only_sensitive_to_missingness",
+            verdict_changed=True,
+            prefix_complete=True,
+        )
+        carrier = self.sign(body, data, tag="r1-mnull")
+        # Default (inherits declared all_attempted_units) and explicit all_attempted_units MUST DEFER.
+        for pop in (None, "all_attempted_units"):
+            with self.subTest(requested_population=pop):
+                verdict = self.judge([carrier], body, riskweir_population=pop)
+                self.assertEqual(verdict["decision"], "defer")
+                self.assertEqual(verdict["supports"], [])
+                self.assertIn("riskweir_claim_restricted", verdict["reasons"])
+        # Explicit restricted claim on evaluable_responses_only MAY ALLOW with explicit disclosures.
+        verdict_eval = self.judge([carrier], body, riskweir_population="evaluable_responses_only")
+        self.assertEqual(verdict_eval["decision"], "allow")
+        self.assertEqual(verdict_eval["supports"], [carrier["id"]])
+        self.assertEqual(verdict_eval["action_authority"], "none")
+        self.assertIn(
+            "riskweir.effective_population: evaluable_responses_only_sensitive_to_missingness",
+            verdict_eval["verdict"]["limitations"],
+        )
+        self.assertIn("riskweir.claim_restricted: true", verdict_eval["verdict"]["limitations"])
+
+        # Case 2: prefix_complete=False defers BOTH all_attempted_units and evaluable_responses_only.
+        inc_body, inc_data = self.r1_fixture(
+            declared_population="all_attempted_units",
+            effective_population="all_attempted_units",
+            verdict_changed=False,
+            prefix_complete=False,
+        )
+        inc_carrier = self.sign(inc_body, inc_data, tag="r1-prefix")
+        for pop in (None, "all_attempted_units", "evaluable_responses_only"):
+            with self.subTest(prefix_incomplete_pop=pop):
+                verdict = self.judge([inc_carrier], inc_body, riskweir_population=pop)
+                self.assertEqual(verdict["decision"], "defer")
+                self.assertIn("riskweir_prefix_incomplete", verdict["reasons"])
+
+        # Case 3: Both M_null and M_fail cross with prefix_complete=True -> ALLOW all_attempted_units.
+        ok_body, ok_data = self.r1_fixture(
+            declared_population="all_attempted_units",
+            effective_population="all_attempted_units",
+            verdict_changed=False,
+            prefix_complete=True,
+        )
+        ok_carrier = self.sign(ok_body, ok_data, tag="r1-mfail-ok")
+        verdict_ok = self.judge([ok_carrier], ok_body, riskweir_population="all_attempted_units")
+        self.assertEqual(verdict_ok["decision"], "allow")
+        self.assertEqual(verdict_ok["supports"], [ok_carrier["id"]])
+
+        # Case 4: Free unsigned advisory (advisory=True, custody="none") is NEVER promoted to admissible even if signed.
+        adv_body, adv_data = self.r1_fixture(
+            declared_population="all_attempted_units",
+            effective_population="all_attempted_units",
+            verdict_changed=False,
+            prefix_complete=True,
+            custody="none",
+            advisory=True,
+        )
+        adv_carrier = self.sign(adv_body, adv_data, tag="r1-free-adv")
+        verdict_adv = self.judge([adv_carrier], adv_body, riskweir_population="all_attempted_units")
+        self.assertEqual(verdict_adv["decision"], "defer")
+        self.assertEqual(verdict_adv["supports"], [])
+        self.assertIn("producer_advisory_only", verdict_adv["reasons"])
+
+        # Case 5: Tampered R1 scope projection against native verdict is quarantined.
+        tampered = deepcopy(body)
+        tampered["result"]["effective_population"] = "all_attempted_units"
+        tampered["result"]["claim_restricted"] = False
+        tampered["result"]["restriction_reasons"] = []
+        tampered["result"]["positive_support"] = True
+        src, files = self.write_carrier(tampered, data, tag="r1-tampered")
+        imported = ingest_riskweir_evidence(src, **files)
+        self.assertEqual(imported["classification"], "quarantined")
+        self.assertEqual(imported["reasons"], ["riskweir_native_projection_mismatch"])
+
+    @unittest.skipUnless(PRODUCER.is_file(), "sibling Riskweir absent (set RISKWEIR_REPO=/path/to/riskweir)")
+    @SKIP_SSH
+    def test_live_e2e_m_null_vs_m_fail_free_and_enterprise(self):
+        """Live E2E M_null vs M_fail against sibling Riskweir (Free advisory + Enterprise signed)."""
+        sys.path.insert(0, str(RISKWEIR / "scripts"))
+        try:
+            import riskweir_core  # type: ignore[import-not-found]
+            compute_entry_hash = getattr(riskweir_core, "compute_entry_hash", None)
+            if compute_entry_hash is None:
+                import eprocess  # type: ignore[import-not-found]
+                compute_entry_hash = eprocess.compute_entry_hash
+        finally:
+            sys.path.remove(str(RISKWEIR / "scripts"))
+
+        self.generate_key()
+        demo = RISKWEIR / "examples" / "standalone-alpha"
+        pol = json.loads((demo / "eval-policy.json").read_bytes())
+        pol["stop_rules"]["allow_entries_after_crossing"] = True
+        pol["stop_rules"]["max_unobservable_count"] = 3
+        pol["stop_rules"]["max_unobservable_rate"] = 0.05
+        pol["observation_policy"] = {
+            "claim_scope": "all_attempted_units",
+            "on_timeout": "unobservable",
+            "on_runner_error": "unobservable",
+            "on_scorer_error": "unobservable",
+        }
+        pol_path = self.root / "r1-policy.json"
+        pol_path.write_text(json.dumps(pol, sort_keys=True), encoding="utf-8")
+        validated_pol, pol_digest, _ = riskweir_core.validate_policy_dict(pol)
+        lineage = {k: v for k, v in validated_pol["lineage_pin"].items()
+                   if k not in {"sampling_plan", "failure_criterion"}}
+
+        def build_ledger(outcomes, name):
+            prev_hash = "sha256:" + "0" * 64
+            lines = []
+            for seq, outcome in enumerate(outcomes, 1):
+                entry = {
+                    "schema_version": "riskweir.run/1",
+                    "sequence": seq,
+                    "entry_type": "trial",
+                    "family_id": validated_pol["family_id"],
+                    "policy_digest": pol_digest,
+                    "attempt_id": f"r1-{name}-{seq:04d}",
+                    "unit_id": f"unit-{seq:04d}",
+                    "cluster_id": None,
+                    "seed": 70000 + seq,
+                    "source_adapter": "neutral",
+                    "lineage": lineage,
+                    "protocol_attestation": {
+                        "status": "attested_iid",
+                        "sampling_plan_id": validated_pol["lineage_pin"]["sampling_plan"]["plan_id"],
+                        "attested_by": "ci-eval-harness",
+                    },
+                    "outcome": outcome,
+                    "unobservable_reason": None if outcome is not None else "timeout",
+                    "invalidation_reason": None,
+                    "prev_hash": prev_hash,
+                    "recorded_at": NOW,
+                }
+                entry_hash = compute_entry_hash(entry)
+                entry["entry_hash"] = entry_hash
+                prev_hash = entry_hash
+                lines.append(json.dumps(entry, sort_keys=True, separators=(",", ":")))
+            led_path = self.root / f"{name}.jsonl"
+            led_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cp = {
+                "schema_version": "riskweir.checkpoint/1",
+                "family_id": validated_pol["family_id"],
+                "policy_digest": pol_digest,
+                "sequence": len(outcomes),
+                "entry_hash": prev_hash,
+            }
+            cp_path = self.root / f"{name}-cp.json"
+            cp_path.write_text(json.dumps(cp, sort_keys=True), encoding="utf-8")
+            return led_path, cp_path
+
+        # Scenario A: M_null crosses (70 pass + 3 null + 3 pass), M_fail stays prosegui.
+        led_mnull, cp_mnull = build_ledger([0] * 70 + [None] * 3 + [0] * 3, "mnull")
+        # Scenario B: Both M_null and M_fail cross (120 pass + 1 null + 20 pass).
+        led_mfail_ok, cp_mfail_ok = build_ledger([0] * 120 + [None] * 1 + [0] * 20, "mfail-ok")
+
+        # 1. Free edition unsigned advisory export + RW-E004 signing guard.
+        env_free = self.env | {"RISKWEIR_EDITION": "free"}
+        v_mnull_free = self.root / "v-mnull-free.json"
+        res = subprocess.run(
+            [sys.executable, "-B", str(PRODUCER), "evaluate", "--policy", str(pol_path),
+             "--ledger", str(led_mnull), "--checkpoint", str(cp_mnull), "--require-checkpoint", "--json"],
+            cwd=self.root, env=env_free, capture_output=True, timeout=30, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        v_mnull_free.write_bytes(res.stdout)
+        rec_free = self.root / "mnull-free.receipt"
+        exp_free = subprocess.run(
+            [sys.executable, "-B", str(PRODUCER), "export-evidence", "--verdict", str(v_mnull_free),
+             "--policy", str(pol_path), "--ledger", str(led_mnull), "--checkpoint", str(cp_mnull),
+             "--observed-at", NOW, "--issuer", ISSUER, "--origin", ORIGIN, "--out", str(rec_free)],
+            cwd=self.root, env=env_free, capture_output=True, timeout=30, check=False,
+        )
+        self.assertEqual(exp_free.returncode, 0, exp_free.stderr)
+        free_doc = json.loads(rec_free.read_bytes())
+        self.assertTrue(free_doc["body"]["result"]["advisory"])
+        self.assertEqual(free_doc["body"]["result"]["custody"], "none")
+        self.assertTrue(free_doc["body"]["result"]["claim_restricted"])
+        # Free signing must be refused (RW-E004).
+        denied = subprocess.run(
+            [sys.executable, "-B", str(PRODUCER), "export-evidence", "--verdict", str(v_mnull_free),
+             "--policy", str(pol_path), "--ledger", str(led_mnull), "--checkpoint", str(cp_mnull),
+             "--observed-at", NOW, "--ssh-key", str(self.key), "--out", str(self.root / "denied.receipt")],
+            cwd=self.root, env=env_free, capture_output=True, timeout=30, check=False,
+        )
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertIn(b"RW-E004", denied.stderr)
+        # Assertide ingests Free advisory carrier without promoting it.
+        ingested_free = ingest_riskweir_evidence(
+            rec_free, verdict=v_mnull_free, policy=pol_path, ledger=led_mnull, checkpoint=cp_mnull,
+        )
+        self.assertEqual(ingested_free["classification"], "advisory", ingested_free["reasons"])
+        self.assertIn("producer_advisory_only", ingested_free["reasons"])
+        self.assertEqual(
+            self.judge(ingested_free["receipts"], free_doc["body"], riskweir_population="evaluable_responses_only")["decision"],
+            "defer",
+        )
+
+        # 2. Enterprise edition signed export: M_null-only vs M_fail-robust.
+        if not ENTERPRISE.is_file():
+            return
+        env_ent = self.env | {"RISKWEIR_EDITION": "enterprise"}
+        for tag, led, cp, allow_all, allow_eval in (
+            ("ent-mnull", led_mnull, cp_mnull, "defer", "allow"),
+            ("ent-mfail-ok", led_mfail_ok, cp_mfail_ok, "allow", "allow"),
+        ):
+            with self.subTest(scenario=tag):
+                case = self.root / tag
+                case.mkdir()
+                v_path = self.root / f"{tag}-verdict.json"
+                ev = subprocess.run(
+                    [sys.executable, "-B", str(PRODUCER), "evaluate", "--policy", str(pol_path),
+                     "--ledger", str(led), "--checkpoint", str(cp), "--require-checkpoint", "--json"],
+                    cwd=self.root, env=env_ent, capture_output=True, timeout=30, check=False,
+                )
+                self.assertEqual(ev.returncode, 0, ev.stderr)
+                v_path.write_bytes(ev.stdout)
+                rec = self.root / f"{tag}.receipt"
+                exp = subprocess.run(
+                    [sys.executable, "-B", str(PRODUCER), "export-evidence", "--verdict", str(v_path),
+                     "--policy", str(pol_path), "--ledger", str(led), "--checkpoint", str(cp),
+                     "--observed-at", NOW, "--issuer", ISSUER, "--origin", ORIGIN,
+                     "--ssh-key", str(self.key), "--out", str(rec)],
+                    cwd=self.root, env=env_ent, capture_output=True, timeout=30, check=False,
+                )
+                self.assertEqual(exp.returncode, 0, exp.stderr)
+                bundle = case / "receipts.json"
+                self.run_cli(
+                    ROOT / "scripts" / "assertide", "ingest", "riskweir-evidence", rec,
+                    "--verdict", v_path, "--policy", pol_path, "--ledger", led, "--checkpoint", cp,
+                    "--sig", f"{rec}.sig", "--principal", "audit", "--case", case, "--stage",
+                    "--append-bundle", bundle, "--json", "--allow-advisory",
+                )
+                producer_doc = json.loads(rec.read_bytes())
+                carriers = json.loads(bundle.read_bytes())
+                self.assertEqual(
+                    self.judge(carriers, producer_doc["body"], artifacts=case / "artifacts",
+                               riskweir_population="all_attempted_units")["decision"],
+                    allow_all,
+                )
+                self.assertEqual(
+                    self.judge(carriers, producer_doc["body"], artifacts=case / "artifacts",
+                               riskweir_population="evaluable_responses_only")["decision"],
+                    allow_eval,
+                )

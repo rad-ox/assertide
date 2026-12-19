@@ -8,7 +8,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from .envelope import (
-    CHALLENGE_PROFILE, EXECUTION_PLAN_PROFILE, GH_ATTESTATION_PROFILE, TEST_RUN_V2_PROFILE, TOMBSTONE_PROFILE,
+    BOM_COHERENCE_PROFILE, CHALLENGE_PROFILE, EXECUTION_PLAN_PROFILE, GH_ATTESTATION_PROFILE,
+    TEST_RUN_V2_PROFILE, TOMBSTONE_PROFILE,
     is_test_or_drift_obligation, quantifier_covers, validate_envelope, validate_utc,
 )
 from .jcs import JCSError, MAX_SAFE_INT, SHA256_PATTERN, jcs_bytes, load_strict_json, sha256_bytes
@@ -16,14 +17,19 @@ from .keelpin import (
     PREDICATE as KEELPIN_PREDICATE, PREDICATE_V2 as KEELPIN_PREDICATE_V2, PROFILE as KEELPIN_PROFILE,
     PROFILE_V2 as KEELPIN_PROFILE_V2, PROFILES as KEELPIN_PROFILES, vote as _keelpin_vote,
 )
-from .riskweir import PREDICATE as RISKWEIR_PREDICATE, PROFILE as RISKWEIR_PROFILE, vote as _riskweir_vote
+from .riskweir import (
+    POPULATIONS as RISKWEIR_POPULATIONS, PREDICATE as RISKWEIR_PREDICATE,
+    PROFILE as RISKWEIR_PROFILE, vote as _riskweir_vote,
+)
 from .trust import TrustPolicy
 
 
 MAX_PACKING_NODES = 100_000
 _LINEAGE = {"derived_from", "supports", "qualifies"}  # Match graph._lineage.
 _TEST_RUN_PROFILES = frozenset({"ci.test_run@1", TEST_RUN_V2_PROFILE})
-_CI_RUN_PROFILES = frozenset({*_TEST_RUN_PROFILES, "ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE})
+_CI_RUN_PROFILES = frozenset({
+    *_TEST_RUN_PROFILES, "ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE, BOM_COHERENCE_PROFILE,
+})
 _EXACT_PROFILE_PREDICATES = {
     KEELPIN_PROFILE: KEELPIN_PREDICATE, KEELPIN_PROFILE_V2: KEELPIN_PREDICATE_V2, RISKWEIR_PROFILE: RISKWEIR_PREDICATE,
 }
@@ -44,7 +50,7 @@ _PROTECTED_BUILD_FIELDS = frozenset({
     "required_collected_case_ids", "required_passed_case_ids",
     "max_skipped", "retry_policy", "require_immutable_release",
     "build_provenance_policy", "require_execution_plan",
-    "independence_mode", "require_distinct_oracles",
+    "independence_mode", "require_distinct_oracles", "riskweir_population",
 })
 _PROV_REPO = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _PROV_WORKFLOW = re.compile(r"^https://[A-Za-z0-9.-]+/[^/\s]+/[^/\s]+/.+@\S+$")
@@ -81,7 +87,8 @@ def profile_capability_quantifiers(
         return _CASE_QUANTIFIERS if media_type == "application/xml" else _BOUNDED_QUANTIFIERS
     if profile == "ci.fix_check@1":
         return _CASE_QUANTIFIERS
-    if profile in {"ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE, CHALLENGE_PROFILE, TOMBSTONE_PROFILE}:
+    if profile in {"ci.sarif@1", "ci.gh_actions@1", GH_ATTESTATION_PROFILE, BOM_COHERENCE_PROFILE,
+                   CHALLENGE_PROFILE, TOMBSTONE_PROFILE}:
         return _BOUNDED_QUANTIFIERS
     if profile == "drift.gate@1":
         return _BOUNDED_QUANTIFIERS if scope_restricted else (_BOUNDED_QUANTIFIERS | {"universal"})
@@ -471,6 +478,15 @@ def _ci_run_vote(body: dict, *, max_skipped: int = 0, quantifier: str,
             return "obligation_failed"
         if outcome == "pass" and vote["verified_timestamps"] >= 1:
             return "supports"
+    elif profile == BOM_COHERENCE_PROFILE:
+        if is_test_or_drift_obligation(vote["obligation"]) or vote["obligation"] == "build_provenance":
+            return "bom_not_test_drift_or_provenance_proof"
+        if outcome == "stale_revision" or vote["bom_commit"] != body["subject"]["snapshot"]:
+            return "stale_snapshot"
+        if outcome == "fail" or vote["checksums_verified"] is False:
+            return "obligation_failed"
+        if outcome == "pass":
+            return "supports"
     return None
 
 
@@ -506,6 +522,8 @@ def _invalid_build_policy_field(policy: dict) -> str | None:
             valid = isinstance(value, str) and value in _RETRY_POLICIES
         elif name == "independence_mode":
             valid = isinstance(value, str) and value in _INDEPENDENCE_MODES
+        elif name == "riskweir_population":
+            valid = isinstance(value, str) and value in RISKWEIR_POPULATIONS
         elif name in {"require_execution_plan", "require_distinct_oracles"}:
             valid = type(value) is bool
         elif name == "build_provenance_policy":
@@ -739,7 +757,7 @@ def _build_join_groups(bodies: Mapping[str, dict], obligations: Mapping[str, str
 
 
 def _positive_obligation(body: dict, *, max_skipped: int = 0, quantifier: str | None = None,
-                         retry_policy: str = "forbid") -> str | None:
+                         retry_policy: str = "forbid", riskweir_population: str | None = None) -> str | None:
     profile, vote = body["profile"], body["result"]
     if profile in _CI_RUN_PROFILES:
         if _ci_run_vote(body, max_skipped=max_skipped,
@@ -764,7 +782,7 @@ def _positive_obligation(body: dict, *, max_skipped: int = 0, quantifier: str | 
         if state == "supports":
             return obligation
     elif profile == RISKWEIR_PROFILE:
-        obligation, state = _riskweir_vote(body)
+        obligation, state = _riskweir_vote(body, requested_population=riskweir_population)
         if state == "supports":
             return obligation
     return None
@@ -890,6 +908,7 @@ def check_verdict_certificate(
             body, max_skipped=policy.get("max_skipped", 0),
             quantifier=subject["scope"]["quantifier"],
             retry_policy=policy.get("retry_policy", "forbid"),
+            riskweir_population=policy.get("riskweir_population"),
         )
         allowed = (allowed_profiles_for_obligation(predicate, obligation, policy)
                    if obligation is not None else None)

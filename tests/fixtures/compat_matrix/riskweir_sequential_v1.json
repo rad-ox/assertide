@@ -1,0 +1,103 @@
+{
+  "body": {
+    "assumptions": [
+      "Pinned sampling protocol."
+    ],
+    "context": {
+      "custody": "none",
+      "execution": "sha256:5342c337771d3d241d81fc29b410395a385a61cfb08cd156a7a2fb0a73c41497",
+      "policy": "sha256:2ac324f796fc9aeec65c9696819a239e5f0a0251681a7fa33adcba4a38974f1d"
+    },
+    "deps": [],
+    "issuer": "riskweir-ci",
+    "limitations": [
+      "Native replay assumptions still apply."
+    ],
+    "native": [
+      {
+        "digest": "sha256:b6cc5569855f81dedf31cbe855bc917b1b569c68b8b9f31c0ffc5b08e3661556",
+        "media_type": "application/json",
+        "role": "checkpoint"
+      },
+      {
+        "digest": "sha256:5342c337771d3d241d81fc29b410395a385a61cfb08cd156a7a2fb0a73c41497",
+        "media_type": "application/x-ndjson",
+        "role": "ledger"
+      },
+      {
+        "digest": "sha256:dfd89f6e687a39ae4f65a3f3a7b97df0686954971935a47854515f6bdac54379",
+        "media_type": "application/json",
+        "role": "policy"
+      },
+      {
+        "digest": "sha256:93e845090273ce8289dfb29057e5c60f9fea3108eacb01a99cdbb5becd93eb76",
+        "media_type": "application/json",
+        "role": "verdict"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:riskweir"
+    ],
+    "profile": "riskweir.sequential@1",
+    "result": {
+      "action_authority": "none",
+      "admissible_trials": 10,
+      "advisory": false,
+      "checkpoint_verified": true,
+      "claim_restricted": false,
+      "custody": "sshsig",
+      "declared_population": "all_attempted_units",
+      "effective_population": "all_attempted_units",
+      "family_id": "release-compat-26",
+      "first_crossing_step": 9,
+      "head_anchored": true,
+      "ledger_head_anchored": true,
+      "missingness_sensitivity": {
+        "claim_limited": false,
+        "declared_claim_scope": "all_attempted_units",
+        "effective_claim_scope": "all_attempted_units",
+        "method": "missing_as_failure",
+        "primary_verdict_m_null": "soglia_superata",
+        "prudent_verdict_m_fail": "soglia_superata",
+        "unobservable_trials": 0,
+        "verdict_changed": false
+      },
+      "native_replayed": true,
+      "owner_decision": null,
+      "positive_support": true,
+      "prefix_complete": true,
+      "restriction_reasons": [],
+      "rule": {
+        "alpha": 0.05,
+        "alternative_q": 0.1,
+        "log_threshold": 2.995732273553991,
+        "null_threshold": 0.5,
+        "rule_id": "bernoulli_lr_v1",
+        "threshold_e": 20
+      },
+      "verdict": "soglia_superata"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "compat-model",
+      "scope": {
+        "domain": "sequential-eval",
+        "environment": "ci",
+        "quantifier": "statistical"
+      },
+      "snapshot": "sha256:b57ec33e3a629f26c60c1f8595238844202e8043f2568d8df3f308b00b0615df"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:1b68a7838941841c6aea339724c482ef73203b7e62d840f8f8d5a7b0361e1037",
+  "native_files": {
+    "checkpoint": "{\"entry_hash\":\"sha256:b57ec33e3a629f26c60c1f8595238844202e8043f2568d8df3f308b00b0615df\",\"family_id\":\"release-compat-26\",\"policy_digest\":\"sha256:2ac324f796fc9aeec65c9696819a239e5f0a0251681a7fa33adcba4a38974f1d\",\"schema_version\":\"riskweir.checkpoint/1\",\"sequence\":10}",
+    "ledger": "{\"entry_hash\":\"sha256:b57ec33e3a629f26c60c1f8595238844202e8043f2568d8df3f308b00b0615df\",\"sequence\":10}\n",
+    "policy": "{\"alpha\":0.05,\"e_process_rule\":{\"alternative_q\":0.1,\"rule_id\":\"bernoulli_lr_v1\"},\"family_id\":\"release-compat-26\",\"family_registry_ref\":\"registry/compat-26\",\"lineage_pin\":{\"prompt\":\"compat-pinned-v1\"},\"null_threshold\":0.5,\"observation_policy\":{\"claim_scope\":\"all_attempted_units\",\"on_runner_error\":\"unobservable\",\"on_scorer_error\":\"unobservable\",\"on_timeout\":\"unobservable\"},\"schema_version\":\"riskweir.policy/1\"}\n",
+    "verdict": "{\"action_authority\":\"none\",\"assignment\":{\"expired_missing_units\":[],\"queued_out_of_order_trials\":0},\"checkpoint\":{\"anchored_hash\":\"sha256:b57ec33e3a629f26c60c1f8595238844202e8043f2568d8df3f308b00b0615df\",\"anchored_sequence\":10,\"provided\":true,\"verified\":true},\"disposition\":\"ephemeral\",\"family_id\":\"release-compat-26\",\"family_registry_ref\":\"registry/compat-26\",\"ledger\":{\"admissible_trials\":10,\"chain_valid\":true,\"head_hash\":\"sha256:b57ec33e3a629f26c60c1f8595238844202e8043f2568d8df3f308b00b0615df\",\"head_sequence\":10},\"limitations\":[\"Native replay assumptions still apply.\"],\"observation\":{\"claim_scope\":\"all_attempted_units\"},\"owner_decision\":null,\"policy_digest\":\"sha256:2ac324f796fc9aeec65c9696819a239e5f0a0251681a7fa33adcba4a38974f1d\",\"rule\":{\"alpha\":0.05,\"alternative_q\":0.1,\"log_threshold\":2.995732273553991,\"null_threshold\":0.5,\"rule_id\":\"bernoulli_lr_v1\",\"threshold_e\":20},\"schema_version\":\"riskweir.verdict/1\",\"sensitivity\":{\"claim_limited\":false,\"declared_claim_scope\":\"all_attempted_units\",\"effective_claim_scope\":\"all_attempted_units\",\"method\":\"missing_as_failure\",\"primary_verdict_m_null\":\"soglia_superata\",\"prudent_verdict_m_fail\":\"soglia_superata\",\"unobservable_trials\":0,\"verdict_changed\":false},\"stopping\":{\"first_crossing_step\":9},\"verdict\":\"soglia_superata\"}"
+  },
+  "producer": "riskweir",
+  "producer_version": "0.2.0"
+}

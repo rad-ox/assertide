@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from .intentweld import PROFILE as INTENTWELD_PROFILE, valid_body as _valid_intentweld_body
 from .jcs import JCSError, MAX_SAFE_INT, SHA256_PATTERN, evidence_id
 from .keelpin import PROFILES as KEELPIN_PROFILES, valid_body as _valid_keelpin_body
 from .riskweir import PROFILE as RISKWEIR_PROFILE, valid_body as _valid_riskweir_body
@@ -32,16 +33,17 @@ SHIFT_PROFILE = "applicability.shift@1"
 SARIF_PROFILE = "ci.sarif@1"
 GH_ACTIONS_PROFILE = "ci.gh_actions@1"
 GH_ATTESTATION_PROFILE = "ci.gh_attestation@1"
+BOM_COHERENCE_PROFILE = "ci.bom_coherence@1"
 TEST_RUN_V2_PROFILE = "ci.test_run@2"
 EXECUTION_PLAN_PROFILE = "ci.execution_plan@1"
 SHIFT_COVERAGE_LIMITATION = "covered_share is population monitoring coverage, not probability of correctness"
 EXECUTIVE_PROFILES = frozenset({
     "ci.test_run@1", TEST_RUN_V2_PROFILE, "ci.fix_check@1", "drift.gate@1", SHIFT_PROFILE, SARIF_PROFILE,
-    GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE,
+    GH_ACTIONS_PROFILE, GH_ATTESTATION_PROFILE, BOM_COHERENCE_PROFILE,
 })
 KNOWN_PROFILES = EXECUTIVE_PROFILES | frozenset({
     "ci.obligation@1", EXECUTION_PLAN_PROFILE, "evidence.change@1", "claim.verdict@1",
-    CHALLENGE_PROFILE, TOMBSTONE_PROFILE, RISKWEIR_PROFILE,
+    CHALLENGE_PROFILE, TOMBSTONE_PROFILE, RISKWEIR_PROFILE, INTENTWELD_PROFILE,
 }) | COUNTERGREEN_PROFILES | KEELPIN_PROFILES
 CLAIM_KINDS = frozenset({"observed", "reported", "inferred", "assumed", "hypothesis", "normative", "predictive", "unknown"})
 VERDICT_STATUSES = frozenset({"established", "supported", "partial", "unresolved", "contested", "refuted"})
@@ -247,6 +249,8 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
         return _valid_keelpin_body(body)
     if profile == RISKWEIR_PROFILE:
         return _valid_riskweir_body(body)
+    if profile == INTENTWELD_PROFILE:
+        return _valid_intentweld_body(body)
     if (profile in {COUNTERGREEN_V1_PROFILE, CHALLENGE_PROFILE, TOMBSTONE_PROFILE}
             and execution is not None and not _matches(_SHA256, execution)):
         return False
@@ -385,6 +389,30 @@ def _valid_result(body: dict[str, Any], roles: set[str]) -> bool:
                 and _member(result["verification_source"], {"gh_cli_verified", "trusted_step_output"})
                 and _member(result["outcome"], {"pass", "fail", "stale_revision"})
                 and "gh_attestation" in roles and artifact_bound)
+    if profile == BOM_COHERENCE_PROFILE:
+        required_fields = {
+            "obligation", "repo", "tag", "bom_commit", "artifact_name",
+            "artifact_digest", "checksums_verified", "outcome",
+        }
+        if not _build_result(result, required_fields):
+            return False
+        artifact_bound = any(
+            item["role"].startswith("artifact:") and item["digest"] == result["artifact_digest"]
+            for item in body["native"]
+        )
+        checksums_ok = (
+            (result["checksums_verified"] is None and "checksums" not in roles)
+            or (type(result["checksums_verified"]) is bool and "checksums" in roles)
+        )
+        return (_text(result["obligation"]) and not is_test_or_drift_obligation(result["obligation"])
+                and result["obligation"] != "build_provenance"
+                and _matches(_GH_REPO, result["repo"])
+                and (result["tag"] is None or _text(result["tag"]))
+                and (result["bom_commit"] is None or _matches(_GIT, result["bom_commit"]))
+                and _text(result["artifact_name"]) and _matches(_SHA256, result["artifact_digest"])
+                and checksums_ok
+                and _member(result["outcome"], {"pass", "fail", "stale_revision"})
+                and "bom" in roles and artifact_bound)
     if profile == "evidence.change@1":
         deps = body["deps"]
         return (_closed(result, {"event"}) and _member(result["event"], _CHANGE_RELS)
@@ -483,7 +511,12 @@ def validate_envelope(body: Any, *, declared_id: str | None = None) -> EnvelopeC
     for message in validate_subject(body["subject"]):
         reject("invalid_subject", message)
     context = body["context"]
-    if (not _closed(context, {"policy", "execution"}) or not _matches(_SHA256, context["policy"])
+    context_keys_ok = (
+        isinstance(context, dict)
+        and (context.keys() == {"policy", "execution"}
+             or (profile == RISKWEIR_PROFILE and context.keys() == {"policy", "execution", "custody"}))
+    )
+    if (not context_keys_ok or not _matches(_SHA256, context["policy"])
             or (context["execution"] is not None and not _matches(_EXECUTION, context["execution"]))):
         reject("invalid_context", "expected context.policy digest and null or a valid execution digest")
     observed, until = validate_utc(body["observed_at"]), body["valid_until"]

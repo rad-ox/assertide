@@ -100,11 +100,35 @@ def _release_state(
     return immutable, mismatch
 
 
+def _workflow_identities(run: dict) -> list[str]:
+    found: list[str] = []
+    for key in ("path", "workflow_path", "workflowName", "name"):
+        val = run.get(key)
+        if isinstance(val, str) and val.strip() and val.strip() not in found:
+            found.append(val.strip())
+    return found
+
+
+def _workflow_matches(expected: str, observed: list[str]) -> bool:
+    want = expected.strip()
+    if not want:
+        return False
+    for candidate in observed:
+        if candidate == want:
+            return True
+        # Match bare workflow basename against a repository workflow path when requested explicitly.
+        if "/" not in want and candidate.endswith("/" + want):
+            return True
+    return False
+
+
 def ingest_gh_actions(
     run_path: Path, *, release_path: Path | None = None, release_tag_proof_path: Path | None = None,
     subject_id: str, snapshot: str, domain: str,
     environment: str, quantifier: str, issuer: str, origins: list[str], policy_digest: str, observed_at: str,
-    obligation: str = "ci_workflow", valid_until: str | None = None, execution_digest: str | None = None,
+    obligation: str = "ci_workflow", expected_workflow: str | None = None,
+    require_explicit_run_state: bool = False,
+    valid_until: str | None = None, execution_digest: str | None = None,
     build_profile: str | None = None, build_digest: str | None = None, artifact_files: Mapping[str, Path] | None = None,
     signature_path: Path | None = None, principal: str | None = None, runner_attested: bool = False,
     trust: TrustPolicy | None = None, disabled: Iterable[str] | None = None, sigs_dir: Path | None = None,
@@ -114,6 +138,24 @@ def ingest_gh_actions(
     run = _json_object(raw, "GitHub Actions report")
     result = _summarize(run)
     limitations = []
+    workflow_ids = _workflow_identities(run)
+    workflow_mismatch = False
+    if expected_workflow is not None:
+        if not isinstance(expected_workflow, str) or not expected_workflow.strip():
+            raise AdapterError("expected_workflow must be a non-empty string")
+        if not workflow_ids:
+            workflow_mismatch = True
+            limitations.append("gh_actions_workflow_identity_missing")
+        elif not _workflow_matches(expected_workflow, workflow_ids):
+            workflow_mismatch = True
+            limitations.append(
+                f"gh_actions_workflow_mismatch: expected={expected_workflow.strip()} observed={','.join(workflow_ids)}"
+            )
+
+    run_state_missing = False
+    if require_explicit_run_state and ("status" not in run or "conclusion" not in run):
+        run_state_missing = True
+        limitations.append("gh_actions_run_state_missing")
     status = run.get("status", "completed")
     if not isinstance(status, str) or not status:
         raise AdapterError("GitHub Actions run status must be a non-empty string")
@@ -151,9 +193,10 @@ def ingest_gh_actions(
 
     if result["head_sha"] != snapshot or head_mismatch:
         outcome = "stale_revision"
-    elif result["jobs_failed"] or conclusion in _FAILED:
+    elif workflow_mismatch or result["jobs_failed"] or conclusion in _FAILED:
         outcome = "fail"
-    elif result["jobs_passed"] < result["jobs_total"] or status != "completed" or conclusion != "success":
+    elif (run_state_missing or result["jobs_passed"] < result["jobs_total"]
+            or status != "completed" or conclusion != "success"):
         outcome = "partial"
     else:
         outcome = "pass"
@@ -174,6 +217,12 @@ def ingest_gh_actions(
     native_digests = {item["role"]: item["digest"] for item in native}
     if execution_digest is None:
         manifest = {"snapshot": snapshot, "inputs": native_digests, **manifest_extras}
+        if workflow_ids:
+            manifest["workflow_identities"] = workflow_ids
+        if expected_workflow is not None:
+            manifest["expected_workflow"] = expected_workflow.strip()
+        if require_explicit_run_state:
+            manifest["require_explicit_run_state"] = True
         if "attempt" in run or "run_attempt" in run:
             manifest["attempt"] = run.get("attempt", run.get("run_attempt"))
         execution_digest = sha256_bytes(jcs_bytes(manifest))

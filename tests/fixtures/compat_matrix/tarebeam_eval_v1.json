@@ -1,0 +1,93 @@
+{
+  "action_authority": "none",
+  "advisory": true,
+  "canonicalization": "rfc8785-jcs",
+  "claim_limits": [
+    "Bounded strictly to observed (runner, model) pairs.",
+    "Trace integrity does not establish label reliability."
+  ],
+  "claim_scope": {
+    "bounded_to_observed_runners_and_models": true,
+    "candidate_skill_payload_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "cannot_generalize_to_untested_runners": true,
+    "coexistence_scope": "isolated",
+    "models": [
+      "claude-sonnet"
+    ],
+    "negative_case_count": 2,
+    "runner_model_pairs": [
+      {
+        "model": "claude-sonnet",
+        "runner": "copilot-cli"
+      }
+    ],
+    "runners": [
+      "copilot-cli"
+    ],
+    "stable_skill_payload_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "task_count": 6,
+    "trial_mode": "multi_trial",
+    "workload_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "diagnostics": {
+    "warnings": []
+  },
+  "engine_version": "0.5.0",
+  "envelope_sha256": "2de49e70c635332ab41de5e8299da0258e8be31349f7503e08b1cf2c0663302d",
+  "label_reliability": {
+    "advisory_claim_ceiling": "executable_oracle_verified",
+    "executable_oracle_coverage": {
+      "denominator": 6,
+      "numerator": 6,
+      "rate": 1.0
+    },
+    "judge_disagreements": {
+      "disagreement_count": 0,
+      "disagreement_rate": 0.0,
+      "observed_runs": 6,
+      "witness_ids": []
+    },
+    "oracle_mode": "executable",
+    "oracle_mode_counts": {
+      "executable": 6,
+      "judge": 0,
+      "mixed": 0,
+      "unlabeled": 0
+    },
+    "oracle_provenance": "trace_observed",
+    "trace_integrity_does_not_establish_label_reliability": true
+  },
+  "owner_decision": null,
+  "profile": "tarebeam.eval@1",
+  "schema": "evidence/1",
+  "source": {
+    "change_profile": "prompt_edit",
+    "exit_code": 0,
+    "policy_name": "default",
+    "policy_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "receipt_schema": "tarebeam.compare/4",
+    "receipt_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "scope": "three_arm",
+    "verdict": "promote_candidate"
+  },
+  "trace_integrity": {
+    "analysis_replayed": true,
+    "capture_completeness": "complete",
+    "experiment_identity_status": "verified",
+    "experiment_identity_verified": true,
+    "input_digests_valid": true,
+    "inputs": [
+      {
+        "role": "base",
+        "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+      },
+      {
+        "role": "head",
+        "sha256": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    ],
+    "provenance_status": "unverified",
+    "proves_label_validity": false,
+    "receipt_digest_valid": true
+  }
+}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 _EXPORTS = {
     "EnvelopeCheckResult": ".envelope", "validate_envelope": ".envelope",
@@ -29,6 +29,10 @@ _EXPORTS = {
     "ingest_git_ci": ".adapters", "ingest_drift_gate": ".adapters",
     "ingest_drift_evidence_jsonl": ".adapters.drift",
     "ingest_keelpin_evidence": ".adapters.keelpin",
+    "ingest_riskweir_evidence": ".adapters.riskweir",
+    "ingest_tarebeam_evidence": ".adapters.tarebeam",
+    "validate_tarebeam_evidence": ".tarebeam",
+    "evaluate_tarebeam_claim": ".tarebeam",
     "ingest_countergreen_replay": ".adapters",
     "ingest_shift_audit": ".adapters.shift",
     "ingest_sarif": ".adapters.sarif",

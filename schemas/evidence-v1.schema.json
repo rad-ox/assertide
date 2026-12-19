@@ -7,7 +7,7 @@
   "required": ["schema", "profile", "issuer", "subject", "context", "observed_at", "valid_until", "origins", "deps", "native", "result", "assumptions", "limitations"],
   "properties": {
     "schema": { "const": "evidence/1" },
-    "profile": { "enum": ["ci.test_run@1", "ci.test_run@2", "ci.execution_plan@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "countergreen.replay@2", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1", "keelpin.compat@1", "keelpin.compat@2", "riskweir.sequential@1"] },
+    "profile": { "enum": ["ci.test_run@1", "ci.test_run@2", "ci.execution_plan@1", "ci.fix_check@1", "ci.obligation@1", "ci.sarif@1", "ci.gh_actions@1", "ci.gh_attestation@1", "ci.bom_coherence@1", "evidence.change@1", "claim.verdict@1", "drift.gate@1", "countergreen.replay@1", "countergreen.replay@2", "drift.challenge@1", "drift.tombstone@1", "applicability.shift@1", "keelpin.compat@1", "keelpin.compat@2", "riskweir.sequential@1", "intentweld.disambiguation@1"] },
     "issuer": { "$ref": "#/$defs/text" },
     "subject": { "$ref": "#/$defs/subject" },
     "context": { "$ref": "#/$defs/context" },
@@ -101,6 +101,21 @@
           "native": {
             "allOf": [
               { "contains": { "properties": { "role": { "const": "gh_attestation" } } } },
+              { "contains": { "properties": { "role": { "pattern": "^artifact:" } } } }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "profile": { "const": "ci.bom_coherence@1" } } },
+      "then": {
+        "properties": {
+          "result": { "$ref": "#/$defs/bomCoherence" },
+          "context": { "properties": { "execution": { "type": "string" } } },
+          "native": {
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "bom" } } } },
               { "contains": { "properties": { "role": { "pattern": "^artifact:" } } } }
             ]
           }
@@ -231,6 +246,42 @@
       }
     },
     {
+      "if": { "properties": { "profile": { "const": "intentweld.disambiguation@1" } } },
+      "then": {
+        "properties": {
+          "subject": {
+            "properties": {
+              "id": { "$ref": "#/$defs/sha256" },
+              "snapshot": { "$ref": "#/$defs/sha256" },
+              "scope": {
+                "properties": {
+                  "domain": { "const": "disambiguation" },
+                  "quantifier": { "const": "single" }
+                }
+              }
+            }
+          },
+          "result": { "$ref": "#/$defs/intentweldDisambiguation" },
+          "context": {
+            "properties": {
+              "policy": { "$ref": "#/$defs/sha256" },
+              "execution": { "$ref": "#/$defs/sha256" }
+            }
+          },
+          "native": {
+            "$ref": "#/$defs/jsonNative",
+            "minItems": 3,
+            "maxItems": 3,
+            "allOf": [
+              { "contains": { "properties": { "role": { "const": "assessment" } } } },
+              { "contains": { "properties": { "role": { "const": "execution" } } } },
+              { "contains": { "properties": { "role": { "const": "intake" } } } }
+            ]
+          }
+        }
+      }
+    },
+    {
       "if": { "properties": { "profile": { "const": "countergreen.replay@1" } } },
       "then": {
         "properties": {
@@ -352,6 +403,36 @@
         "native_replayed": { "type": "boolean" },
         "checkpoint_verified": { "type": "boolean" },
         "ledger_head_anchored": { "type": "boolean" },
+        "head_anchored": { "type": "boolean" },
+        "declared_population": { "enum": ["all_attempted_units", "evaluable_responses_only"] },
+        "effective_population": { "anyOf": [
+          { "enum": ["all_attempted_units", "evaluable_responses_only", "evaluable_responses_only_sensitive_to_missingness"] },
+          { "type": "null" }
+        ] },
+        "claim_restricted": { "type": "boolean" },
+        "restriction_reasons": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "missingness_sensitivity": { "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "unobservable_trials", "primary_verdict_m_null", "prudent_verdict_m_fail",
+                         "verdict_changed", "claim_limited", "declared_claim_scope", "effective_claim_scope"],
+            "properties": {
+              "method": { "$ref": "#/$defs/text" },
+              "unobservable_trials": { "$ref": "#/$defs/count" },
+              "primary_verdict_m_null": { "enum": ["soglia_superata", "prosegui", "incomparabile"] },
+              "prudent_verdict_m_fail": { "enum": ["soglia_superata", "prosegui", "incomparabile"] },
+              "verdict_changed": { "type": "boolean" },
+              "claim_limited": { "type": "boolean" },
+              "declared_claim_scope": { "enum": ["all_attempted_units", "evaluable_responses_only"] },
+              "effective_claim_scope": { "enum": ["all_attempted_units", "evaluable_responses_only", "evaluable_responses_only_sensitive_to_missingness"] }
+            }
+          },
+          { "type": "null" }
+        ] },
+        "prefix_complete": { "type": "boolean" },
+        "custody": { "enum": ["none", "sshsig", "head-cas"] },
+        "advisory": { "type": "boolean" },
         "owner_decision": { "type": "null" },
         "action_authority": { "const": "none" }
       },
@@ -362,9 +443,8 @@
           "else": { "properties": { "first_crossing_step": { "type": "null" } } }
         },
         {
-          "if": { "properties": { "verdict": { "const": "soglia_superata" }, "ledger_head_anchored": { "const": true } } },
-          "then": { "properties": { "positive_support": { "const": true } } },
-          "else": { "properties": { "positive_support": { "const": false } } }
+          "if": { "not": { "properties": { "verdict": { "const": "soglia_superata" }, "ledger_head_anchored": { "const": true } } } },
+          "then": { "properties": { "positive_support": { "const": false } } }
         },
         {
           "if": { "properties": { "ledger_head_anchored": { "const": true } } },
@@ -543,6 +623,12 @@
             { "type": "string", "pattern": "^dr2x:sha256:[0-9a-f]{64}$", "maxLength": 76 },
             { "type": "null" }
           ]
+        },
+        "custody": {
+          "anyOf": [
+            { "const": "none" },
+            { "type": "object" }
+          ]
         }
       }
     },
@@ -666,6 +752,25 @@
         "build_digest": { "$ref": "#/$defs/sha256" }
       }
     },
+    "intentweldDisambiguation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "coverage", "custody", "advisory", "owner_decision", "action_authority"],
+      "properties": {
+        "verdict": { "enum": ["conflict_detected", "decision_required", "insufficient_authority", "inconclusive", "no_material_ambiguity"] },
+        "coverage": { "enum": ["open", "closed"] },
+        "custody": { "const": "none" },
+        "advisory": { "const": true },
+        "owner_decision": { "type": "null" },
+        "action_authority": { "const": "none" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "verdict": { "const": "no_material_ambiguity" } } },
+          "then": { "properties": { "coverage": { "const": "closed" } } }
+        }
+      ]
+    },
     "checkOutcome": { "enum": ["pass", "fail", "inconclusive"] },
     "fixCheck": {
       "type": "object",
@@ -763,6 +868,26 @@
         "oidc_issuer": { "$ref": "#/$defs/text" },
         "verified_timestamps": { "$ref": "#/$defs/count" },
         "verification_source": { "enum": ["gh_cli_verified", "trusted_step_output"] },
+        "outcome": { "enum": ["pass", "fail", "stale_revision"] },
+        "build_profile": { "$ref": "#/$defs/text" },
+        "build_digest": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "bomCoherence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "obligation", "repo", "tag", "bom_commit", "artifact_name",
+        "artifact_digest", "checksums_verified", "outcome"
+      ],
+      "properties": {
+        "obligation": { "$ref": "#/$defs/text" },
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" },
+        "tag": { "type": ["string", "null"], "minLength": 1 },
+        "bom_commit": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/snapshot", "pattern": "^git:" }] },
+        "artifact_name": { "$ref": "#/$defs/text" },
+        "artifact_digest": { "$ref": "#/$defs/sha256" },
+        "checksums_verified": { "type": ["boolean", "null"] },
         "outcome": { "enum": ["pass", "fail", "stale_revision"] },
         "build_profile": { "$ref": "#/$defs/text" },
         "build_digest": { "$ref": "#/$defs/sha256" }

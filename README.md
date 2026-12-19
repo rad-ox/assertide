@@ -143,7 +143,8 @@ assertide verify-ledger --ledger ledger.jsonl \
 
 - **Pinning &amp; signing:** Use `--snapshot` / `--as-of` for deterministic pins, `--issuer` / `--only-unsigned` for multi-issuer dossiers, and `assertide pin --case "$DIR" --confirm` after authorized policy edits.
 - **Release tag proofs:** Pass `--release-tag-proof PATH` with `--release-json` for branch-targeted releases ([tag-peel format](references/protocol-evidence-v1.md#github-release-tag-peel)).
-- **Ecosystem carriers (`evidence/1`):** Use `ingest drift-evidence`, `ingest keelpin-evidence` ([spec](references/protocol-evidence-v1.md#keelpin-compatibility)), and `ingest riskweir-evidence` ([spec](references/protocol-evidence-v1.md#riskweir-sequential-evidence)) to import signed or advisory carriers offline.
+- **Ecosystem carriers (`evidence/1`):** Use `ingest drift-evidence`, `ingest keelpin-evidence` ([spec](references/protocol-evidence-v1.md#keelpin-compatibility)), `ingest riskweir-evidence` ([spec](references/protocol-evidence-v1.md#riskweir-sequential-evidence)), and optional `ingest tarebeam-evidence` (`tarebeam.eval@1`, advisory-only with strict `trace_integrity != label_reliability` separation) to import signed or Free unsigned advisory carriers offline.
+- **Policy setup &amp; JUnit cards:** Use `assertide init-policy` to generate validated external `--trust-config` or pinned `policy.json` + `trust_policy.json` pairs, and `assertide junit-card <report.xml>` (or `assertide review --case "$DIR" --format card`) for a two-column *"Puoi dichiarare / Per dichiarare di più manca"* card with copy-pasteable release notes.
 
 ### Supported `evidence/1` Profiles
 
@@ -174,7 +175,7 @@ assertide verify-ledger --ledger ledger.jsonl \
 Run deterministic reviews in CI via [`action.yml`](action.yml) (or legacy [`.github/actions/assertide-review/action.yml`](.github/actions/assertide-review/action.yml), [workflow template](templates/workflows/assertide-review.yml); `mode: shadow` by default, `mode: gate` opt-in):
 
 ```yaml
-- uses: rad-ox/assertide@<release-sha>
+- uses: rad-ox/assertide@v0.3.0
   with:
     case-dir: path/to/dossier
     format: brief
@@ -191,7 +192,7 @@ make ci
 
 Runs the full offline unit suite (Python 3.11+ stdlib only), SVG checks, the 5-second demo, and secret scans. Assertide is an **initial public preview** verified locally on Python 3.11–3.14; prospective external shadow pilots remain open before `v1.0`.
 
-Documentation: [Agent Skill](skills/assertide/SKILL.md) · [Protocol `evidence/1`](references/protocol-evidence-v1.md) · [Schema](schemas/evidence-v1.schema.json) · [Changelog](docs/CHANGELOG.md) · [Slice 1](docs/slice-1-conformance.md) · [Slice 2](docs/slice-2-adapters.md) · [Slice 3](docs/slice-3-halflife.md) · [Hardening](docs/hardening-deterministic-core.md) · [Primitives](docs/epistemic-primitives-block.md) · [Legacy fixture](examples/synthetic-ci-handoff/claim.json).
+Documentation: [Agent Skill](skills/assertide/SKILL.md) · [Protocol `evidence/1`](references/protocol-evidence-v1.md) · [Compatibility Matrix](docs/compatibility-matrix.md) · [Schema](schemas/evidence-v1.schema.json) · [Changelog](docs/CHANGELOG.md) · [Slice 1](docs/slice-1-conformance.md) · [Slice 2](docs/slice-2-adapters.md) · [Slice 3](docs/slice-3-halflife.md) · [Hardening](docs/hardening-deterministic-core.md) · [Primitives](docs/epistemic-primitives-block.md) · [Legacy fixture](examples/synthetic-ci-handoff/claim.json).
 
 ---
 
@@ -199,14 +200,25 @@ Documentation: [Agent Skill](skills/assertide/SKILL.md) · [Protocol `evidence/1
 
 Each tool works standalone with zero cross-dependencies:
 
+| Problem you need to answer | Tool |
+|---|---|
+| Need an owner-approved behavior contract and proof-backed gate? | [**DRIFT**](https://github.com/rad-ox/drift) — contract gate |
+| CI is green on a PR, but could tests miss edge cases or sibling callers? | [**Countergreen**](https://github.com/rad-ox/countergreen) — green-PR review |
+| Is a completion, fix, compatibility, or statistical claim backed by admissible evidence? | **Assertide** *(You are here)* — claim verification |
+| Dependency bump is green — did consumer behavior shift or is a workaround still needed? | [**Keelpin**](https://github.com/rad-ox/keelpin) — upgrade locks |
+| Need a preregistered anytime-valid statistical gate for LLM or stochastic trials? | [**Riskweir**](https://github.com/rad-ox/riskweir) — stat eval gate |
+| Changing an Agent Skill — did it improve real task outcomes without regressions? | [**Tarebeam**](https://github.com/rad-ox/tarebeam) — skill evals |
+| Does this ticket or spec hide an ambiguity that changes what gets built? | [**Intentweld**](https://github.com/rad-ox/intentweld) — disambiguation |
+
 <table>
   <tr>
-    <td align="center" valign="top" width="16.6%"><a href="https://github.com/rad-ox/drift"><img src="https://raw.githubusercontent.com/rad-ox/drift/main/assets/icon.svg" width="36" height="36" alt="DRIFT" /><br /><strong>DRIFT</strong></a><br /><sub>Contract gate</sub></td>
-    <td align="center" valign="top" width="16.6%"><a href="https://github.com/rad-ox/countergreen"><img src="https://raw.githubusercontent.com/rad-ox/countergreen/main/assets/icon.svg" width="36" height="36" alt="Countergreen" /><br /><strong>Countergreen</strong></a><br /><sub>Green-PR review</sub></td>
-    <td align="center" valign="top" width="16.6%"><img src="assets/icon.svg" width="36" height="36" alt="Assertide" /><br /><strong>Assertide</strong><br /><sub><em>You are here</em></sub></td>
-    <td align="center" valign="top" width="16.6%"><a href="https://github.com/rad-ox/keelpin"><img src="https://raw.githubusercontent.com/rad-ox/keelpin/main/assets/icon.svg" width="36" height="36" alt="Keelpin" /><br /><strong>Keelpin</strong></a><br /><sub>Upgrade locks</sub></td>
-    <td align="center" valign="top" width="16.6%"><a href="https://github.com/rad-ox/riskweir"><img src="https://raw.githubusercontent.com/rad-ox/riskweir/main/assets/icon.svg" width="36" height="36" alt="Riskweir" /><br /><strong>Riskweir</strong></a><br /><sub>Stat eval gate</sub></td>
-    <td align="center" valign="top" width="16.6%"><a href="https://github.com/rad-ox/tarebeam"><img src="https://raw.githubusercontent.com/rad-ox/tarebeam/main/assets/icon.svg" width="36" height="36" alt="Tarebeam" /><br /><strong>Tarebeam</strong></a><br /><sub>Skill evals</sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/drift"><img src="https://raw.githubusercontent.com/rad-ox/drift/main/assets/icon.svg" width="36" height="36" alt="DRIFT" /><br /><strong>DRIFT</strong></a><br /><sub>Contract gate</sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/countergreen"><img src="https://raw.githubusercontent.com/rad-ox/countergreen/main/assets/icon.svg" width="36" height="36" alt="Countergreen" /><br /><strong>Countergreen</strong></a><br /><sub>Green-PR review</sub></td>
+    <td align="center" valign="top" width="14.2%"><img src="assets/icon.svg" width="36" height="36" alt="Assertide" /><br /><strong>Assertide</strong><br /><sub><em>You are here</em></sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/keelpin"><img src="https://raw.githubusercontent.com/rad-ox/keelpin/main/assets/icon.svg" width="36" height="36" alt="Keelpin" /><br /><strong>Keelpin</strong></a><br /><sub>Upgrade locks</sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/riskweir"><img src="https://raw.githubusercontent.com/rad-ox/riskweir/main/assets/icon.svg" width="36" height="36" alt="Riskweir" /><br /><strong>Riskweir</strong></a><br /><sub>Stat eval gate</sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/tarebeam"><img src="https://raw.githubusercontent.com/rad-ox/tarebeam/main/assets/icon.svg" width="36" height="36" alt="Tarebeam" /><br /><strong>Tarebeam</strong></a><br /><sub>Skill evals</sub></td>
+    <td align="center" valign="top" width="14.2%"><a href="https://github.com/rad-ox/intentweld"><img src="https://raw.githubusercontent.com/rad-ox/intentweld/main/assets/icon.svg" width="36" height="36" alt="Intentweld" /><br /><strong>Intentweld</strong></a><br /><sub>Disambiguation</sub></td>
   </tr>
 </table>
 

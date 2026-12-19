@@ -1,0 +1,71 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:a402c4336ebfd78227dea06341f394c60ab50d13d841cedf38df329afe4a304e",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "drift.gate",
+    "limitations": [],
+    "native": [
+      {
+        "digest": "sha256:88f1d077b889c32e351c350ab07ef110149ec58accc7a6a2caffd59be430fc1c",
+        "media_type": "application/json",
+        "role": "challenge"
+      },
+      {
+        "digest": "sha256:d40941050c5485f7d854c2d8d371e5af5382d8f166e9a0a4c71231a7be3f182f",
+        "media_type": "application/json",
+        "role": "commit"
+      },
+      {
+        "digest": "sha256:6072608f86a2ac43e8fd023716e3040c294f49d5b62e0942f143b8247f31439d",
+        "media_type": "application/json",
+        "role": "ledger"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "ci:runner-1"
+    ],
+    "profile": "drift.challenge@1",
+    "result": {
+      "attempts": 1,
+      "beacon_id": "compat-beacon",
+      "behavior": "dr2b:sha256:08bf2418cca97fefbdf7f0d29719b005a6117989d84358de68bc57570ffbae36",
+      "binding_verified": true,
+      "challenge_digest": "sha256:4ca43523fca33b37a96ce5c140193e28a48d4d068ee6b29c2063627612704fb2",
+      "commit_id": "sha256:5a53762b4a0fa086bde1d808cc7ce768b52517ffd48ce4966e9541a8a33205ca",
+      "committed_at_round": 1,
+      "failed_attempts": 0,
+      "generator_digest": "sha256:72f0421e6552c4ad50501ba134b63c4c82dc621e9fca584c41f4007489a3f0d9",
+      "generator_id": "compat-generator",
+      "generator_version": "1",
+      "ledger_head": "sha256:8c3bd73d14bbdc9f48ad5493f3fc5cef7224842621139a8b7fe83b03e4516c6d",
+      "reveal_id": "sha256:61510c7e0007cd68a489bb411a18966508932de083fb18907d1fbb3cb2f7ff74",
+      "round": 2,
+      "status": "passed"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "bounded"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:db9fd9ed881956e78b7068d3558a6908e6633998324f06895ea34b42e77dcdb7",
+  "native_files": {
+    "challenge": "{\"fixture\":\"challenge-challenge\"}",
+    "commit": "{\"fixture\":\"challenge-commit\"}",
+    "ledger": "{\"fixture\":\"challenge-ledger\"}"
+  },
+  "producer": "drift",
+  "producer_version": "0.16.2"
+}

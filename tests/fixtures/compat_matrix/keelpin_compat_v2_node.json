@@ -1,0 +1,175 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:efad74def0a5c66ca863e50aafe843425d8f21d3ba3c11b098a19581b9cf575e",
+      "policy": "sha256:a5175095001cc2e87444e7b6f32f5a14b315def8d0b0c5b7c166ce2cc26c2524"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to exact removal set ['wa-a'] on node/npm."
+    ],
+    "native": [
+      {
+        "digest": "sha256:a5175095001cc2e87444e7b6f32f5a14b315def8d0b0c5b7c166ce2cc26c2524",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:95f8a2177b553a2934a330f7f2e4a237a82f37096deab98e975a3bc741cbc95d",
+        "media_type": "application/json",
+        "role": "plan"
+      },
+      {
+        "digest": "sha256:8eb2408c785b39b02127f049e6977ae78c7bc18444dcef6f0b9d2bcb5c0e3ac5",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@2",
+    "result": {
+      "action_authority": "none",
+      "activation_summary": {
+        "control_cells": 0,
+        "requirement_satisfied": true,
+        "unobserved_sets": [
+          "sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116"
+        ]
+      },
+      "check_status": "preservato",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "coverage": {
+        "conclusive": 1,
+        "declared": 1,
+        "excluded": 0,
+        "executed": 1,
+        "pinned": 1,
+        "policy_coverage": "complete",
+        "requested": 1,
+        "required": 1,
+        "required_missing": 0,
+        "unverified": 0
+      },
+      "dependency": "money-fmt",
+      "ecosystem": "node",
+      "material_limits": [
+        "Applies only to exact removal set ['wa-a'] on node/npm."
+      ],
+      "materialized_variant_manifest_digest": "sha256:c1d61e7ce2aa1fca86e2013f871cf82b79997a9e9a71fe51d6047c47f64e26a2",
+      "matrix_obligation": "keelpin.compat@2:sha256:a32ae711b9ca2a5eee8c41f3bd77a128b8f1140003eb67552a60e4bfe0ff1c46",
+      "mode": "delete-check",
+      "obligation_spec": [
+        "keelpin.matrix-obligation/2",
+        "delete-check",
+        "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256:8e0e6f44f82e777735844ccbd8c69fde7c58eaa2eaccb4c8e12a8860ab68041f",
+        "sha256:a5175095001cc2e87444e7b6f32f5a14b315def8d0b0c5b7c166ce2cc26c2524",
+        "sha256:59085288414354e378ca7519718e03c14dcddf125a4cdaadc3d660d0850b982f",
+        "sha256:086a46fc8dd8c3889dfa558d3cf54d3f087b3d45bf13e1107fa011689a5836ec",
+        "sha256:d0e5a465a3be6e8f55ec277ef6422c101d5e4f063978c4a7b33691aae956f8e3",
+        "sha256:584f9502e0c17e8fb68b19fb5a0bb63a4a19525f6b95b965f7bfc00b6497634b",
+        "sha256:5ae1625b488b3935122d8dd627fe575b388a5aa360378fa4407aad08baaed1e2",
+        "sha256:efad74def0a5c66ca863e50aafe843425d8f21d3ba3c11b098a19581b9cf575e",
+        [
+          "[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\",\"sha256:3c618f0ca5c36f55ba0e93ce67da7e3891125d99d8950bf8e3eb54d9fac041f9\",\"sha256:b7b3e106e87b3778e056400f7d28b1f8e0b70eb82a92b885c51e5897629f9450\",\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\"]"
+        ]
+      ],
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "npm",
+      "plan_identity": "sha256:086a46fc8dd8c3889dfa558d3cf54d3f087b3d45bf13e1107fa011689a5836ec",
+      "predicate": "workaround_removal_preserves_scope",
+      "quantifier": "tested_cases",
+      "removal_sets": [
+        {
+          "activation": {
+            "assessment": "unobserved_activation",
+            "attribution": "single",
+            "delivery": "verified",
+            "materialization": "verified",
+            "observations": [],
+            "policy_satisfied": true
+          },
+          "baseline_context_digest": "sha256:46f1ba49df2e9e20cabefbe3e9696a9c7f923d06aaaf06f042c038c0394ab047",
+          "blocking_witnesses": [],
+          "composition": {
+            "recipe_sha256": "sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc"
+          },
+          "counts": {
+            "modificato": 0,
+            "non verificato": 0,
+            "preservato": 1
+          },
+          "draft_eligible": true,
+          "label": "wa-a",
+          "members": [
+            "wa-a"
+          ],
+          "origin": "requested",
+          "preserved_on_tested_matrix": true,
+          "removal_assessment": "preserved_activation_unobserved",
+          "removal_set_id": "sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116",
+          "status": "preservato",
+          "without_variant_id": "sha256:1a06da818e740a576a49fb70b2eb1efa2b642ca52b2984a0a725c67984d7d64b"
+        }
+      ],
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "change_kind": "none",
+          "environment": "node20-linux",
+          "property_id": "vat-tie",
+          "reason": "property_preserved",
+          "removal_set_id": "sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116",
+          "status": "preservato",
+          "version": "1.0.0",
+          "with_attempted": true,
+          "with_holds": true,
+          "with_observation_ref": "sha256:026928f4b5404ca0ce97aa11a1a80ed8e081b1e03b07bcd03ecbee76bb486397",
+          "with_observed": true,
+          "with_value": "2.23",
+          "without_attempted": true,
+          "without_holds": true,
+          "without_observation_ref": "sha256:d579a3c0fa99b05dbacb57a170d405a2300b174eabcf415c56f75285ece5d900",
+          "without_observed": true,
+          "without_value": "2.23"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "money-fmt",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "node20-linux",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "node",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:f989c5a489b8baba26fe91cd30038f536693176269e3c747b75e9fa422cf081b",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"money-fmt\"},\"ecosystem\":\"node\",\"environments\":[{\"env_vars\":{},\"id\":\"node20-linux\"}],\"package_manager\":\"npm\",\"pinned_versions\":[{\"artifacts\":[{\"environment\":\"node20-linux\",\"filename\":\"money-fmt-1.0.0.tgz\",\"sha256\":\"sha256:55de2c425894893373d7b5cd663b76aae6445d9fdc2659d7c035bee63317457c\"}],\"dependencies\":[],\"version\":\"1.0.0\"}],\"properties\":[{\"comparison\":{\"expected\":\"2.23\",\"mode\":\"exact_match\"},\"environments\":[\"node20-linux\"],\"fixture\":{\"entrypoint\":\"observe\",\"path\":\"observe.py\",\"sha256\":\"sha256:721c2a1b80f1fc74250b8cc5e2e226c2d0588a69b869d203a95c32be101028f9\"},\"id\":\"vat-tie\",\"inputs\":{\"amount\":\"2.225\"}}],\"schema\":\"keelpin.lock/1\",\"workarounds\":[{\"code_ref\":\"consumer_app:wa-a\",\"id\":\"wa-a\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_A\":\"1\"},\"without_workaround\":{\"WA_A\":\"0\"}}},{\"code_ref\":\"consumer_app:wa-b\",\"id\":\"wa-b\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_B\":\"1\"},\"without_workaround\":{\"WA_B\":\"0\"}}}]}",
+    "plan": "{\"removal_sets\":[{\"members\":[\"wa-a\"]}],\"schema\":\"keelpin.removal-plan/1\"}",
+    "report": "{\"action_authority\":\"none\",\"activation_control_matrix\":[],\"completion_state\":\"completed\",\"consumer\":{\"lock_sha256\":\"sha256:a5175095001cc2e87444e7b6f32f5a14b315def8d0b0c5b7c166ce2cc26c2524\",\"lock_source\":\"base_commit\",\"oracle_precedes_change\":false,\"snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"snapshot_kind\":\"git_commit\",\"snapshot_tree_sha256\":\"sha256:8e0e6f44f82e777735844ccbd8c69fde7c58eaa2eaccb4c8e12a8860ab68041f\"},\"coverage\":{\"conclusive\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"controls\":[],\"counts\":{\"conclusive\":1,\"declared\":1,\"excluded\":0,\"executed\":1,\"pinned\":1,\"requested\":1,\"required\":1,\"required_missing\":0,\"unverified\":0},\"declared\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"excluded\":[],\"executed\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"pinned\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"policy_coverage\":\"complete\",\"requested\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"required\":[[\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"node20-linux\",\"vat-tie\",\"1.0.0\"]],\"required_but_unsupported\":[],\"required_missing\":[],\"sentinels\":[],\"unverified\":[]},\"evidence_core_digest\":\"sha256:b34dba98390735ca767859239a6195771b896af87896b20c6ffdbb1e8497ac83\",\"execution_diagnostics\":{\"physical_invocations\":2},\"execution_manifest\":{\"installer_protocol\":\"npm_verified_tarballs/1\",\"isolation_mode\":\"disposable_venv\",\"network_access\":\"blocked\",\"package_manager_version\":\"npm\",\"platform\":\"linux-x86_64\",\"repeats\":1,\"runner_sha256\":\"sha256:1b95b4bb76a4bbb2d6f74a543cea373d4b81df0744ad66dd9e9eb52c0f8bbe14\",\"runtime_version\":\"node-pinned\",\"schema\":\"keelpin.observation-protocol/1\",\"timeout_override\":null},\"limitations\":[\"Applies only to exact removal set ['wa-a'] on node/npm.\"],\"matrix\":[{\"change_kind\":\"none\",\"environment\":\"node20-linux\",\"property_id\":\"vat-tie\",\"reason\":\"property_preserved\",\"removal_set_id\":\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"status\":\"preservato\",\"version\":\"1.0.0\",\"with_attempted\":true,\"with_holds\":true,\"with_observation_ref\":\"sha256:026928f4b5404ca0ce97aa11a1a80ed8e081b1e03b07bcd03ecbee76bb486397\",\"with_observed\":true,\"with_value\":\"2.23\",\"without_attempted\":true,\"without_holds\":true,\"without_observation_ref\":\"sha256:d579a3c0fa99b05dbacb57a170d405a2300b174eabcf415c56f75285ece5d900\",\"without_observed\":true,\"without_value\":\"2.23\"}],\"mode\":\"delete-check\",\"observations\":[{\"observation_id\":\"sha256:026928f4b5404ca0ce97aa11a1a80ed8e081b1e03b07bcd03ecbee76bb486397\",\"repeats\":[{\"ok\":true,\"value\":\"2.23\"}],\"specification\":{\"closure_sha256\":\"sha256:32834d37fdbc2fecdbfa901903ba7c87ab3468cb5dbb5593a5f23edf8e8ff37f\",\"entrypoint\":\"observe\",\"environment\":\"node20-linux\",\"environment_sha256\":\"sha256:0859ce1e9104bc0e51ff4d3b83890276f4218ae352f5793e42c1be939c28b957\",\"fixture_sha256\":\"sha256:721c2a1b80f1fc74250b8cc5e2e226c2d0588a69b869d203a95c32be101028f9\",\"inputs_sha256\":\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\",\"property_id\":\"vat-tie\",\"protocol_sha256\":\"sha256:efad74def0a5c66ca863e50aafe843425d8f21d3ba3c11b098a19581b9cf575e\",\"target_sha256\":\"sha256:55de2c425894893373d7b5cd663b76aae6445d9fdc2659d7c035bee63317457c\",\"variant_id\":\"sha256:2cc8406168b25fb3e58b7206c59eb22b0ea89dc3d0bf4f4c2190344c8434f341\",\"version\":\"1.0.0\"}},{\"observation_id\":\"sha256:d579a3c0fa99b05dbacb57a170d405a2300b174eabcf415c56f75285ece5d900\",\"repeats\":[{\"ok\":true,\"value\":\"2.23\"}],\"specification\":{\"closure_sha256\":\"sha256:32834d37fdbc2fecdbfa901903ba7c87ab3468cb5dbb5593a5f23edf8e8ff37f\",\"entrypoint\":\"observe\",\"environment\":\"node20-linux\",\"environment_sha256\":\"sha256:710a92cd3c903738fa10d70849814e9ba4e5e537f0e22b9f9c30696ee0bb5f6c\",\"fixture_sha256\":\"sha256:721c2a1b80f1fc74250b8cc5e2e226c2d0588a69b869d203a95c32be101028f9\",\"inputs_sha256\":\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\",\"property_id\":\"vat-tie\",\"protocol_sha256\":\"sha256:efad74def0a5c66ca863e50aafe843425d8f21d3ba3c11b098a19581b9cf575e\",\"target_sha256\":\"sha256:55de2c425894893373d7b5cd663b76aae6445d9fdc2659d7c035bee63317457c\",\"variant_id\":\"sha256:1a06da818e740a576a49fb70b2eb1efa2b642ca52b2984a0a725c67984d7d64b\",\"version\":\"1.0.0\"}}],\"owner_decision\":null,\"plan\":{\"action_authority\":\"none\",\"baseline_context_digest\":\"sha256:46f1ba49df2e9e20cabefbe3e9696a9c7f923d06aaaf06f042c038c0394ab047\",\"digest\":\"sha256:6334d2856d3f7c95e72998f6c280468e887a8489a0c215828407ef1a00c53ad2\",\"owner_decision\":null,\"quantifier\":\"tested_cases\",\"request\":{\"action_authority\":\"none\",\"activation_requirement\":\"observe\",\"control_versions\":[],\"declared_support_spec\":null,\"environments\":[\"node20-linux\"],\"owner_decision\":null,\"property_scope\":\"protected_properties\",\"quantifier\":\"tested_cases\",\"removal_sets\":[{\"composition\":{},\"label\":\"wa-a\",\"members\":[\"wa-a\"],\"origin\":\"requested\",\"without_snapshot\":null}],\"schema\":\"keelpin.removal-plan/1\",\"selectors\":{},\"sentinels\":[],\"support_versions\":[\"1.0.0\"],\"versions\":[\"1.0.0\"]},\"schema\":\"keelpin.removal-plan/1\",\"source_sha256\":\"sha256:95f8a2177b553a2934a330f7f2e4a237a82f37096deab98e975a3bc741cbc95d\"},\"proposed_lock_drafts\":[{\"action_authority\":\"none\",\"basis_lock_sha256\":\"sha256:a5175095001cc2e87444e7b6f32f5a14b315def8d0b0c5b7c166ce2cc26c2524\",\"basis_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"draft\":{\"dependency\":{\"name\":\"money-fmt\"},\"ecosystem\":\"node\",\"environments\":[{\"env_vars\":{},\"id\":\"node20-linux\"}],\"package_manager\":\"npm\",\"pinned_versions\":[{\"artifacts\":[{\"environment\":\"node20-linux\",\"filename\":\"money-fmt-1.0.0.tgz\",\"sha256\":\"sha256:55de2c425894893373d7b5cd663b76aae6445d9fdc2659d7c035bee63317457c\"}],\"dependencies\":[],\"version\":\"1.0.0\"}],\"properties\":[{\"comparison\":{\"expected\":\"2.23\",\"mode\":\"exact_match\"},\"environments\":[\"node20-linux\"],\"fixture\":{\"entrypoint\":\"observe\",\"path\":\"observe.py\",\"sha256\":\"sha256:721c2a1b80f1fc74250b8cc5e2e226c2d0588a69b869d203a95c32be101028f9\"},\"id\":\"vat-tie\",\"inputs\":{\"amount\":\"2.225\"}}],\"schema\":\"keelpin.lock/1\",\"workarounds\":[{\"code_ref\":\"consumer_app:wa-b\",\"id\":\"wa-b\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_B\":\"1\"},\"without_workaround\":{\"WA_B\":\"0\"}}}]},\"draft_lock_sha256\":\"sha256:346c174590aaecc3b13da892040d93db34fb795ff3cdb5c3444dd0badf9b7a99\",\"owner_decision\":null,\"quantifier\":\"tested_cases\",\"relationship\":\"alternative\",\"removal_set_id\":\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"without_variant_id\":\"sha256:1a06da818e740a576a49fb70b2eb1efa2b642ca52b2984a0a725c67984d7d64b\"}],\"quantifier\":\"tested_cases\",\"removal_sets\":[{\"activation\":{\"assessment\":\"unobserved_activation\",\"attribution\":\"single\",\"delivery\":\"verified\",\"materialization\":\"verified\",\"observations\":[],\"policy_satisfied\":true},\"baseline_context_digest\":\"sha256:46f1ba49df2e9e20cabefbe3e9696a9c7f923d06aaaf06f042c038c0394ab047\",\"blocking_witnesses\":[],\"composition\":{\"recipe_sha256\":\"sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc\"},\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"draft_eligible\":true,\"label\":\"wa-a\",\"members\":[\"wa-a\"],\"origin\":\"requested\",\"preserved_on_tested_matrix\":true,\"removal_assessment\":\"preserved_activation_unobserved\",\"removal_set_id\":\"sha256:1c0a599cb00c7c5022eeda7280a986e1ee4a04b5ffceac93ae82d2412680a116\",\"status\":\"preservato\",\"without_variant_id\":\"sha256:1a06da818e740a576a49fb70b2eb1efa2b642ca52b2984a0a725c67984d7d64b\"}],\"schema\":\"keelpin.delete-check/2\",\"scope\":{\"declared_support_spec\":null,\"dependency\":\"money-fmt\",\"ecosystem\":\"node\",\"package_manager\":\"npm\",\"quantifier\":\"tested_cases\",\"sampling_strategy\":{\"exhaustiveness\":\"not_established\",\"inventory_digest\":null,\"kind\":\"explicit_pins\",\"pins\":[\"1.0.0\"]}},\"sentinel_matrix\":[],\"summary\":{\"check_status\":\"preservato\",\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"total_cells\":1},\"variants\":[{\"changed_files\":[],\"effective_diff_sha256\":\"sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"recipe_sha256\":\"sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc\",\"role\":\"without\",\"variant_id\":\"sha256:1a06da818e740a576a49fb70b2eb1efa2b642ca52b2984a0a725c67984d7d64b\",\"variant_tree_sha256\":\"sha256:8e0e6f44f82e777735844ccbd8c69fde7c58eaa2eaccb4c8e12a8860ab68041f\"},{\"changed_files\":[],\"effective_diff_sha256\":\"sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"recipe_sha256\":null,\"role\":\"with\",\"variant_id\":\"sha256:2cc8406168b25fb3e58b7206c59eb22b0ea89dc3d0bf4f4c2190344c8434f341\",\"variant_tree_sha256\":\"sha256:8e0e6f44f82e777735844ccbd8c69fde7c58eaa2eaccb4c8e12a8860ab68041f\"}],\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "npm",
+  "producer": "keelpin",
+  "producer_version": "0.2.0",
+  "removal_set_members": [
+    "wa-a"
+  ]
+}

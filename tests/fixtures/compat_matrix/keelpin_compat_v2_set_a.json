@@ -1,0 +1,175 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:67b0ce1238a0264aa8d5fc73e9702855b05e15ac735135adc84e13ae9cb9d2e6",
+      "policy": "sha256:6b94d40b29e4a5739fa961575b6f7d7faa2d3ffa6f2cd8dd9e9f93316b0d9aed"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to exact removal set ['wa-a'] on python/pip."
+    ],
+    "native": [
+      {
+        "digest": "sha256:6b94d40b29e4a5739fa961575b6f7d7faa2d3ffa6f2cd8dd9e9f93316b0d9aed",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:95f8a2177b553a2934a330f7f2e4a237a82f37096deab98e975a3bc741cbc95d",
+        "media_type": "application/json",
+        "role": "plan"
+      },
+      {
+        "digest": "sha256:fbd5ee40b0b0adfcfa198d41de6499d439127f4c4e96a5f7a0bd63eec074dd87",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@2",
+    "result": {
+      "action_authority": "none",
+      "activation_summary": {
+        "control_cells": 0,
+        "requirement_satisfied": true,
+        "unobserved_sets": [
+          "sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467"
+        ]
+      },
+      "check_status": "preservato",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "coverage": {
+        "conclusive": 1,
+        "declared": 1,
+        "excluded": 0,
+        "executed": 1,
+        "pinned": 1,
+        "policy_coverage": "complete",
+        "requested": 1,
+        "required": 1,
+        "required_missing": 0,
+        "unverified": 0
+      },
+      "dependency": "invoice-calc",
+      "ecosystem": "python",
+      "material_limits": [
+        "Applies only to exact removal set ['wa-a'] on python/pip."
+      ],
+      "materialized_variant_manifest_digest": "sha256:d79ae295c167dedba8a23f5aab9aaf54a5710fb44a914bc94eb3d0178e4c573b",
+      "matrix_obligation": "keelpin.compat@2:sha256:2f1124c2767dd40deaff837ce75d3b8fa07210a9027c0c138d1b7d21072a9688",
+      "mode": "delete-check",
+      "obligation_spec": [
+        "keelpin.matrix-obligation/2",
+        "delete-check",
+        "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256:5210219a9b5af1a10bbf8f7a9511f7f614e2f933f55926aeaf36e3f3fe2a79ed",
+        "sha256:6b94d40b29e4a5739fa961575b6f7d7faa2d3ffa6f2cd8dd9e9f93316b0d9aed",
+        "sha256:59085288414354e378ca7519718e03c14dcddf125a4cdaadc3d660d0850b982f",
+        "sha256:331d815c662be8825a081ebac2c27bcafaca536a2cd20c2c7f045e38d8d8d325",
+        "sha256:9d1129f34e8af83fef49aab947b03645b3183890316bfc53e63eda1172e90731",
+        "sha256:584f9502e0c17e8fb68b19fb5a0bb63a4a19525f6b95b965f7bfc00b6497634b",
+        "sha256:5ae1625b488b3935122d8dd627fe575b388a5aa360378fa4407aad08baaed1e2",
+        "sha256:67b0ce1238a0264aa8d5fc73e9702855b05e15ac735135adc84e13ae9cb9d2e6",
+        [
+          "[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\",\"sha256:2aa1f61cbc9b87727cbfa499a36001840fce34363047a7d1dd3ed8ee5c567d79\",\"sha256:b7b3e106e87b3778e056400f7d28b1f8e0b70eb82a92b885c51e5897629f9450\",\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\"]"
+        ]
+      ],
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "pip",
+      "plan_identity": "sha256:331d815c662be8825a081ebac2c27bcafaca536a2cd20c2c7f045e38d8d8d325",
+      "predicate": "workaround_removal_preserves_scope",
+      "quantifier": "tested_cases",
+      "removal_sets": [
+        {
+          "activation": {
+            "assessment": "unobserved_activation",
+            "attribution": "single",
+            "delivery": "verified",
+            "materialization": "verified",
+            "observations": [],
+            "policy_satisfied": true
+          },
+          "baseline_context_digest": "sha256:7f3c1b8c55449f8a6c4b229e0c8ead61a6eb03c09e809b1d8c83c014791cc755",
+          "blocking_witnesses": [],
+          "composition": {
+            "recipe_sha256": "sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc"
+          },
+          "counts": {
+            "modificato": 0,
+            "non verificato": 0,
+            "preservato": 1
+          },
+          "draft_eligible": true,
+          "label": "wa-a",
+          "members": [
+            "wa-a"
+          ],
+          "origin": "requested",
+          "preserved_on_tested_matrix": true,
+          "removal_assessment": "preserved_activation_unobserved",
+          "removal_set_id": "sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467",
+          "status": "preservato",
+          "without_variant_id": "sha256:bf0ff2f135d56c4e70b6dec289d730eb7cee54cb8f140b30cacc782df18ffacb"
+        }
+      ],
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "change_kind": "none",
+          "environment": "py3-any",
+          "property_id": "vat-tie",
+          "reason": "property_preserved",
+          "removal_set_id": "sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467",
+          "status": "preservato",
+          "version": "1.0.0",
+          "with_attempted": true,
+          "with_holds": true,
+          "with_observation_ref": "sha256:4245a429766351eab27b3061de9defae40b3ffa26dc92ff3c1d2d60f300d6383",
+          "with_observed": true,
+          "with_value": "2.23",
+          "without_attempted": true,
+          "without_holds": true,
+          "without_observation_ref": "sha256:60aca5c102095e0012cb36559ea80578b4eb53f01cd168ef4fb344d8ec534f68",
+          "without_observed": true,
+          "without_value": "2.23"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "invoice-calc",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "py3-any",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "python",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:d8fbbd1062b8caa40a5c7d1ab25ddb1cbc2e47e4a9ded956be59f96282fe0e93",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"invoice-calc\"},\"ecosystem\":\"python\",\"environments\":[{\"env_vars\":{},\"id\":\"py3-any\"}],\"package_manager\":\"pip\",\"pinned_versions\":[{\"artifacts\":[{\"environment\":\"py3-any\",\"filename\":\"invoice-calc-1.0.0-py3-none-any.whl\",\"sha256\":\"sha256:6085b334bb459a8579fbb16505de1bd0e4e0b7274b24eae6689993dd61ee05e9\"}],\"dependencies\":[],\"version\":\"1.0.0\"}],\"properties\":[{\"comparison\":{\"expected\":\"2.23\",\"mode\":\"exact_match\"},\"environments\":[\"py3-any\"],\"fixture\":{\"entrypoint\":\"observe\",\"path\":\"observe.py\",\"sha256\":\"sha256:506cc941abd87ad597e5af754b649b8a254d4e69e0cb34b96ff9d6866a381939\"},\"id\":\"vat-tie\",\"inputs\":{\"amount\":\"2.225\"}}],\"schema\":\"keelpin.lock/1\",\"workarounds\":[{\"code_ref\":\"consumer_app:wa-a\",\"id\":\"wa-a\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_A\":\"1\"},\"without_workaround\":{\"WA_A\":\"0\"}}},{\"code_ref\":\"consumer_app:wa-b\",\"id\":\"wa-b\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_B\":\"1\"},\"without_workaround\":{\"WA_B\":\"0\"}}}]}",
+    "plan": "{\"removal_sets\":[{\"members\":[\"wa-a\"]}],\"schema\":\"keelpin.removal-plan/1\"}",
+    "report": "{\"action_authority\":\"none\",\"activation_control_matrix\":[],\"completion_state\":\"completed\",\"consumer\":{\"lock_sha256\":\"sha256:6b94d40b29e4a5739fa961575b6f7d7faa2d3ffa6f2cd8dd9e9f93316b0d9aed\",\"lock_source\":\"base_commit\",\"oracle_precedes_change\":false,\"snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"snapshot_kind\":\"git_commit\",\"snapshot_tree_sha256\":\"sha256:5210219a9b5af1a10bbf8f7a9511f7f614e2f933f55926aeaf36e3f3fe2a79ed\"},\"coverage\":{\"conclusive\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"controls\":[],\"counts\":{\"conclusive\":1,\"declared\":1,\"excluded\":0,\"executed\":1,\"pinned\":1,\"requested\":1,\"required\":1,\"required_missing\":0,\"unverified\":0},\"declared\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"excluded\":[],\"executed\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"pinned\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"policy_coverage\":\"complete\",\"requested\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"required\":[[\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"py3-any\",\"vat-tie\",\"1.0.0\"]],\"required_but_unsupported\":[],\"required_missing\":[],\"sentinels\":[],\"unverified\":[]},\"evidence_core_digest\":\"sha256:f0487851192cbcc4f4a2352e0a451bcc38af9480dcb6072d43ffd2f5942db468\",\"execution_diagnostics\":{\"physical_invocations\":2},\"execution_manifest\":{\"installer_protocol\":\"pip_verified_wheels/1\",\"isolation_mode\":\"disposable_venv\",\"network_access\":\"blocked\",\"package_manager_version\":\"pip\",\"platform\":\"linux-x86_64\",\"repeats\":1,\"runner_sha256\":\"sha256:5f8021fb7bc819fc93585b2bee8afb4bb509eefff51b856b1fb5a0199881ef7d\",\"runtime_version\":\"python-pinned\",\"schema\":\"keelpin.observation-protocol/1\",\"timeout_override\":null},\"limitations\":[\"Applies only to exact removal set ['wa-a'] on python/pip.\"],\"matrix\":[{\"change_kind\":\"none\",\"environment\":\"py3-any\",\"property_id\":\"vat-tie\",\"reason\":\"property_preserved\",\"removal_set_id\":\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"status\":\"preservato\",\"version\":\"1.0.0\",\"with_attempted\":true,\"with_holds\":true,\"with_observation_ref\":\"sha256:4245a429766351eab27b3061de9defae40b3ffa26dc92ff3c1d2d60f300d6383\",\"with_observed\":true,\"with_value\":\"2.23\",\"without_attempted\":true,\"without_holds\":true,\"without_observation_ref\":\"sha256:60aca5c102095e0012cb36559ea80578b4eb53f01cd168ef4fb344d8ec534f68\",\"without_observed\":true,\"without_value\":\"2.23\"}],\"mode\":\"delete-check\",\"observations\":[{\"observation_id\":\"sha256:4245a429766351eab27b3061de9defae40b3ffa26dc92ff3c1d2d60f300d6383\",\"repeats\":[{\"ok\":true,\"value\":\"2.23\"}],\"specification\":{\"closure_sha256\":\"sha256:f43f9872d9f6e9c3eb51972002541d7e97041246c2e3943af9eaa6635d0f3231\",\"entrypoint\":\"observe\",\"environment\":\"py3-any\",\"environment_sha256\":\"sha256:0859ce1e9104bc0e51ff4d3b83890276f4218ae352f5793e42c1be939c28b957\",\"fixture_sha256\":\"sha256:506cc941abd87ad597e5af754b649b8a254d4e69e0cb34b96ff9d6866a381939\",\"inputs_sha256\":\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\",\"property_id\":\"vat-tie\",\"protocol_sha256\":\"sha256:67b0ce1238a0264aa8d5fc73e9702855b05e15ac735135adc84e13ae9cb9d2e6\",\"target_sha256\":\"sha256:6085b334bb459a8579fbb16505de1bd0e4e0b7274b24eae6689993dd61ee05e9\",\"variant_id\":\"sha256:68967fe14e5a4aae8769e6e4174bfb7c4197a9bd9658124a5ae6dbfc8635c12e\",\"version\":\"1.0.0\"}},{\"observation_id\":\"sha256:60aca5c102095e0012cb36559ea80578b4eb53f01cd168ef4fb344d8ec534f68\",\"repeats\":[{\"ok\":true,\"value\":\"2.23\"}],\"specification\":{\"closure_sha256\":\"sha256:f43f9872d9f6e9c3eb51972002541d7e97041246c2e3943af9eaa6635d0f3231\",\"entrypoint\":\"observe\",\"environment\":\"py3-any\",\"environment_sha256\":\"sha256:710a92cd3c903738fa10d70849814e9ba4e5e537f0e22b9f9c30696ee0bb5f6c\",\"fixture_sha256\":\"sha256:506cc941abd87ad597e5af754b649b8a254d4e69e0cb34b96ff9d6866a381939\",\"inputs_sha256\":\"sha256:ba3ad11977366ca6e884d0a6d0a61ba4f251cb691131c822b1e16427d2fcae06\",\"property_id\":\"vat-tie\",\"protocol_sha256\":\"sha256:67b0ce1238a0264aa8d5fc73e9702855b05e15ac735135adc84e13ae9cb9d2e6\",\"target_sha256\":\"sha256:6085b334bb459a8579fbb16505de1bd0e4e0b7274b24eae6689993dd61ee05e9\",\"variant_id\":\"sha256:bf0ff2f135d56c4e70b6dec289d730eb7cee54cb8f140b30cacc782df18ffacb\",\"version\":\"1.0.0\"}}],\"owner_decision\":null,\"plan\":{\"action_authority\":\"none\",\"baseline_context_digest\":\"sha256:7f3c1b8c55449f8a6c4b229e0c8ead61a6eb03c09e809b1d8c83c014791cc755\",\"digest\":\"sha256:9989111e212065f6d81aecb227882fc9eee2f0c2afa83cb12ae10f120dd96644\",\"owner_decision\":null,\"quantifier\":\"tested_cases\",\"request\":{\"action_authority\":\"none\",\"activation_requirement\":\"observe\",\"control_versions\":[],\"declared_support_spec\":null,\"environments\":[\"py3-any\"],\"owner_decision\":null,\"property_scope\":\"protected_properties\",\"quantifier\":\"tested_cases\",\"removal_sets\":[{\"composition\":{},\"label\":\"wa-a\",\"members\":[\"wa-a\"],\"origin\":\"requested\",\"without_snapshot\":null}],\"schema\":\"keelpin.removal-plan/1\",\"selectors\":{},\"sentinels\":[],\"support_versions\":[\"1.0.0\"],\"versions\":[\"1.0.0\"]},\"schema\":\"keelpin.removal-plan/1\",\"source_sha256\":\"sha256:95f8a2177b553a2934a330f7f2e4a237a82f37096deab98e975a3bc741cbc95d\"},\"proposed_lock_drafts\":[{\"action_authority\":\"none\",\"basis_lock_sha256\":\"sha256:6b94d40b29e4a5739fa961575b6f7d7faa2d3ffa6f2cd8dd9e9f93316b0d9aed\",\"basis_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"draft\":{\"dependency\":{\"name\":\"invoice-calc\"},\"ecosystem\":\"python\",\"environments\":[{\"env_vars\":{},\"id\":\"py3-any\"}],\"package_manager\":\"pip\",\"pinned_versions\":[{\"artifacts\":[{\"environment\":\"py3-any\",\"filename\":\"invoice-calc-1.0.0-py3-none-any.whl\",\"sha256\":\"sha256:6085b334bb459a8579fbb16505de1bd0e4e0b7274b24eae6689993dd61ee05e9\"}],\"dependencies\":[],\"version\":\"1.0.0\"}],\"properties\":[{\"comparison\":{\"expected\":\"2.23\",\"mode\":\"exact_match\"},\"environments\":[\"py3-any\"],\"fixture\":{\"entrypoint\":\"observe\",\"path\":\"observe.py\",\"sha256\":\"sha256:506cc941abd87ad597e5af754b649b8a254d4e69e0cb34b96ff9d6866a381939\"},\"id\":\"vat-tie\",\"inputs\":{\"amount\":\"2.225\"}}],\"schema\":\"keelpin.lock/1\",\"workarounds\":[{\"code_ref\":\"consumer_app:wa-b\",\"id\":\"wa-b\",\"protected_properties\":[\"vat-tie\"],\"selectors\":{\"kind\":\"env_vars\",\"with_workaround\":{\"WA_B\":\"1\"},\"without_workaround\":{\"WA_B\":\"0\"}}}]},\"draft_lock_sha256\":\"sha256:aa4c169bd1ccb2bb716e5eb6332996f94cd451a7c238d574e45bd51f32e9043a\",\"owner_decision\":null,\"quantifier\":\"tested_cases\",\"relationship\":\"alternative\",\"removal_set_id\":\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"without_variant_id\":\"sha256:bf0ff2f135d56c4e70b6dec289d730eb7cee54cb8f140b30cacc782df18ffacb\"}],\"quantifier\":\"tested_cases\",\"removal_sets\":[{\"activation\":{\"assessment\":\"unobserved_activation\",\"attribution\":\"single\",\"delivery\":\"verified\",\"materialization\":\"verified\",\"observations\":[],\"policy_satisfied\":true},\"baseline_context_digest\":\"sha256:7f3c1b8c55449f8a6c4b229e0c8ead61a6eb03c09e809b1d8c83c014791cc755\",\"blocking_witnesses\":[],\"composition\":{\"recipe_sha256\":\"sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc\"},\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"draft_eligible\":true,\"label\":\"wa-a\",\"members\":[\"wa-a\"],\"origin\":\"requested\",\"preserved_on_tested_matrix\":true,\"removal_assessment\":\"preserved_activation_unobserved\",\"removal_set_id\":\"sha256:5f7f74212a756c706df3c613900e41ec6d30a6b2167997291497eef38ad5a467\",\"status\":\"preservato\",\"without_variant_id\":\"sha256:bf0ff2f135d56c4e70b6dec289d730eb7cee54cb8f140b30cacc782df18ffacb\"}],\"schema\":\"keelpin.delete-check/2\",\"scope\":{\"declared_support_spec\":null,\"dependency\":\"invoice-calc\",\"ecosystem\":\"python\",\"package_manager\":\"pip\",\"quantifier\":\"tested_cases\",\"sampling_strategy\":{\"exhaustiveness\":\"not_established\",\"inventory_digest\":null,\"kind\":\"explicit_pins\",\"pins\":[\"1.0.0\"]}},\"sentinel_matrix\":[],\"summary\":{\"check_status\":\"preservato\",\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"total_cells\":1},\"variants\":[{\"changed_files\":[],\"effective_diff_sha256\":\"sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"recipe_sha256\":null,\"role\":\"with\",\"variant_id\":\"sha256:68967fe14e5a4aae8769e6e4174bfb7c4197a9bd9658124a5ae6dbfc8635c12e\",\"variant_tree_sha256\":\"sha256:5210219a9b5af1a10bbf8f7a9511f7f614e2f933f55926aeaf36e3f3fe2a79ed\"},{\"changed_files\":[],\"effective_diff_sha256\":\"sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"recipe_sha256\":\"sha256:e14a3b3954f71a5862a5a912c0d8e1fefacbb48ae344908d585fa0b2d485cfcc\",\"role\":\"without\",\"variant_id\":\"sha256:bf0ff2f135d56c4e70b6dec289d730eb7cee54cb8f140b30cacc782df18ffacb\",\"variant_tree_sha256\":\"sha256:5210219a9b5af1a10bbf8f7a9511f7f614e2f933f55926aeaf36e3f3fe2a79ed\"}],\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "pip",
+  "producer": "keelpin",
+  "producer_version": "0.2.0",
+  "removal_set_members": [
+    "wa-a"
+  ]
+}

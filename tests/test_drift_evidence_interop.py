@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
@@ -41,7 +42,20 @@ CHALLENGE_OBLIGATION = f"drift.challenge:{BEHAVIOR}"
 TOMBSTONE_OBLIGATION = "drift.tombstone:ci"
 CHALLENGE_LIMIT = "drift.challenge establishes only fixed artifact in challenge context, not global absence of regressions"
 TOMBSTONE_LIMIT = "drift.tombstone checks temporal rollout constraints only, without rollback enforcement or release authority"
-DRIFT_VECTORS = ROOT.parent / "drift" / "drift" / "conformance"
+
+
+def _resolve_drift_vectors() -> Path | None:
+    candidates: list[Path] = []
+    if env := os.environ.get("DRIFT_REPO"):
+        base = Path(env)
+        candidates.extend((base / "drift" / "conformance", base / "conformance"))
+    candidates.append(ROOT.parent / "drift" / "drift" / "conformance")
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
 DOMAIN_ARTIFACTS = {
     role: jcs_bytes({"fixture": role}) for role in ("challenge", "commit", "ledger", "inventory", "list", "verdict")
 }
@@ -233,7 +247,7 @@ class DriftEvidenceInteropTests(unittest.TestCase):
         if allowed_origins is not None:
             cfg["issuers"]["drift.gate"]["allowed_origins"] = allowed_origins
         trust = load_trust_policy(jcs_bytes(cfg))
-        with tempfile.TemporaryDirectory(dir="/tmp", prefix="assertide-interop-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="assertide-interop-") as tmp:
             root = Path(tmp)
             self._write_artifacts(root)
             dossier = admit_dossier(carriers, trust, artifacts_dir=root, allow_runner_attested=allow_runner_attested)
@@ -506,9 +520,10 @@ class DriftEvidenceInteropTests(unittest.TestCase):
             self.assertEqual(hdr.pubkey_algorithm, "ssh-ed25519")
 
     def _vectors_path(self, relative):
-        if not DRIFT_VECTORS.is_dir():
-            self.skipTest("Sibling DRIFT conformance checkout not present")
-        return DRIFT_VECTORS / relative
+        vectors = _resolve_drift_vectors()
+        if vectors is None or not (vectors / relative).is_dir():
+            self.skipTest("Sibling DRIFT conformance checkout not present (set DRIFT_REPO=/path/to/drift)")
+        return vectors / relative
 
     def test_optional_live_drift_challenge_receipts(self):
         path = self._vectors_path("challenge")

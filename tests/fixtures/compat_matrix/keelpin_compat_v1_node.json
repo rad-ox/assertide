@@ -1,0 +1,86 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:638400430e8d7c855030b04365f4d572858f6038dff6f02f608883ce580d57e7",
+      "policy": "sha256:8f1c79a97ca174f957aa71198e19e539818b70993d7c62317cec8adf13051163"
+    },
+    "deps": [],
+    "issuer": "keelpin-ci",
+    "limitations": [
+      "Applies only to the tested node/npm matrix."
+    ],
+    "native": [
+      {
+        "digest": "sha256:8f1c79a97ca174f957aa71198e19e539818b70993d7c62317cec8adf13051163",
+        "media_type": "application/json",
+        "role": "lock"
+      },
+      {
+        "digest": "sha256:6e5c9823d854eb50eaa727835f208a45a1afccbbac9f09403825bb0f37e25b11",
+        "media_type": "application/json",
+        "role": "report"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "runner:keelpin"
+    ],
+    "profile": "keelpin.compat@1",
+    "result": {
+      "action_authority": "none",
+      "completion_state": "completed",
+      "counts": {
+        "modificato": 0,
+        "non verificato": 0,
+        "preservato": 1
+      },
+      "dependency": "money-fmt",
+      "ecosystem": "node",
+      "material_limits": [
+        "Applies only to the tested node/npm matrix."
+      ],
+      "mode": "compare",
+      "overall_status": "preservato",
+      "owner_decision": null,
+      "package_manager": "npm",
+      "removable_on_tested_matrix": null,
+      "unverified_cells": [],
+      "verified_cells": [
+        {
+          "base": {
+            "version": "1.0.0"
+          },
+          "candidate": {
+            "version": "1.0.2"
+          },
+          "environment": "node20-linux",
+          "property_id": "rounding-invariant",
+          "reason": "property_preserved",
+          "status": "preservato"
+        }
+      ]
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "money-fmt",
+      "scope": {
+        "domain": "dependency_compatibility",
+        "environment": "node20-linux",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "ecosystem": "node",
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:04bd84022cad196f87069c29ea8e49bf90fede895930d019aabb61cfd056a0a1",
+  "native_files": {
+    "lock": "{\"dependency\":{\"name\":\"money-fmt\"},\"ecosystem\":\"node\",\"package_manager\":\"npm\",\"pinned_versions\":[{\"version\":\"1.0.0\"},{\"version\":\"1.0.2\"}],\"schema\":\"keelpin.lock/1\"}",
+    "report": "{\"action_authority\":\"none\",\"completion_state\":\"completed\",\"consumer\":{\"candidate_snapshot\":\"git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lock_sha256\":\"sha256:8f1c79a97ca174f957aa71198e19e539818b70993d7c62317cec8adf13051163\"},\"execution_manifest\":{\"ecosystem\":\"node\",\"package_manager\":\"npm\",\"runtime\":\"node-pinned\"},\"limitations\":[\"Applies only to the tested node/npm matrix.\"],\"matrix\":[{\"base\":{\"version\":\"1.0.0\"},\"candidate\":{\"version\":\"1.0.2\"},\"environment\":\"node20-linux\",\"property_id\":\"rounding-invariant\",\"reason\":\"property_preserved\",\"status\":\"preservato\"}],\"mode\":\"compare\",\"owner_decision\":null,\"schema\":\"keelpin.compare/1\",\"scope\":{\"base_version\":\"1.0.0\",\"candidate_version\":\"1.0.2\",\"dependency\":\"money-fmt\",\"ecosystem\":\"node\",\"environments\":[\"node20-linux\"],\"package_manager\":\"npm\",\"quantifier\":\"tested_cases\"},\"summary\":{\"counts\":{\"modificato\":0,\"non verificato\":0,\"preservato\":1},\"overall_status\":\"preservato\",\"removable_on_tested_matrix\":null,\"total_cells\":1},\"verifier\":{\"checked\":true,\"errors\":[],\"ok\":true}}"
+  },
+  "package_manager": "npm",
+  "producer": "keelpin",
+  "producer_version": "0.2.0"
+}

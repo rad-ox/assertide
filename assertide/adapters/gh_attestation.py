@@ -243,8 +243,16 @@ def _evaluate_pins(
             mismatches.append("gh_attestation_source_repo_mismatch")
         if entry["signer_workflow"] != expected_signer_uri or entry["san"] != expected_signer_uri:
             mismatches.append("gh_attestation_signer_workflow_mismatch")
+            mismatches.append(
+                f"gh_attestation_observed_signer: san={entry['san']} "
+                f"build_signer={entry['signer_workflow']} expected={expected_signer_uri}"
+            )
         if entry["signer_digest"] != expected_signer_digest:
             mismatches.append("gh_attestation_signer_digest_mismatch")
+            mismatches.append(
+                f"gh_attestation_observed_signer_digest: observed={entry['signer_digest']} "
+                f"expected={expected_signer_digest}"
+            )
         if deny_self_hosted_runners and entry["runner_environment"] != "github-hosted":
             mismatches.append("gh_attestation_self_hosted_runner_denied")
         commit_ok = entry["source_commit"] == snapshot.lower()
@@ -255,11 +263,17 @@ def _evaluate_pins(
             continue
         if not commit_ok:
             mismatches.append("gh_attestation_commit_mismatch")
+            mismatches.append(
+                f"gh_attestation_observed_commit: observed={entry['source_commit']} expected={snapshot.lower()}"
+            )
         candidate = (len(mismatches), entry, mismatches)
         if best_failure is None or candidate[0] < best_failure[0]:
             best_failure = candidate
     if best_stale is not None:
-        return "stale_revision", best_stale, ["gh_attestation_commit_mismatch"]
+        return "stale_revision", best_stale, [
+            "gh_attestation_commit_mismatch",
+            f"gh_attestation_observed_commit: observed={best_stale['source_commit']} expected={snapshot.lower()}",
+        ]
     assert best_failure is not None
     return "fail", best_failure[1], best_failure[2]
 

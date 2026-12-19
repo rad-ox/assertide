@@ -1,0 +1,53 @@
+{
+  "body": {
+    "assumptions": [
+      "Deterministic compatibility matrix fixture."
+    ],
+    "context": {
+      "execution": "dr2x:sha256:a402c4336ebfd78227dea06341f394c60ab50d13d841cedf38df329afe4a304e",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "drift.gate",
+    "limitations": [
+      "Scope is limited to tested cases."
+    ],
+    "native": [
+      {
+        "digest": "sha256:578d5fa612416d5446561d07d7cfc3e14fa2b08fc22019f33867cef9139b2016",
+        "media_type": "application/json",
+        "role": "verdict"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "ci:runner-1"
+    ],
+    "profile": "drift.gate@1",
+    "result": {
+      "assurance": "dr2a:sha256:9b2d53abee432c914a126f5f79a306160b6dd2eebfa9d46e7691f4f29790f0eb",
+      "behavior": "dr2b:sha256:08bf2418cca97fefbdf7f0d29719b005a6117989d84358de68bc57570ffbae36",
+      "gate": "green",
+      "proof": "verified",
+      "requirement": "dr2b:sha256:08bf2418cca97fefbdf7f0d29719b005a6117989d84358de68bc57570ffbae36"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "tested_cases"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:b7b55c130f54cc776e4ed8eedd140aa6fcef5dcf28809657d638a5bff76a4fa3",
+  "native_files": {
+    "verdict": "{\"behavior\":\"dr2b:sha256:08bf2418cca97fefbdf7f0d29719b005a6117989d84358de68bc57570ffbae36\",\"gate\":\"green\",\"proof\":\"verified\"}"
+  },
+  "producer": "drift",
+  "producer_version": "0.16.2"
+}

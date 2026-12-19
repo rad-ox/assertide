@@ -1,0 +1,71 @@
+{
+  "body": {
+    "assumptions": [],
+    "context": {
+      "execution": "sha256:a402c4336ebfd78227dea06341f394c60ab50d13d841cedf38df329afe4a304e",
+      "policy": "sha256:823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812"
+    },
+    "deps": [],
+    "issuer": "drift.gate",
+    "limitations": [],
+    "native": [
+      {
+        "digest": "sha256:529514064c0f9def884fc28f0f378f8c18356c4e147b3f6b72aae93c7e288e39",
+        "media_type": "application/json",
+        "role": "inventory"
+      },
+      {
+        "digest": "sha256:4dcc05f27aa5984a642ab66dd14815c4f0acff3e23088d445ae3b110b7a81ff4",
+        "media_type": "application/json",
+        "role": "list"
+      },
+      {
+        "digest": "sha256:db3e45b3e83122de7c55eafacce5679930f2451c951e0b9b0d6a1d8d90f37a93",
+        "media_type": "application/json",
+        "role": "verdict"
+      }
+    ],
+    "observed_at": "2026-12-18T09:00:00Z",
+    "origins": [
+      "ci:runner-1"
+    ],
+    "profile": "drift.tombstone@1",
+    "result": {
+      "authority_external": true,
+      "checked_at": "2026-12-18T09:00:00Z",
+      "constraints_checked": 1,
+      "environment": "ci",
+      "inventory_epoch": 1,
+      "list_epoch": 2,
+      "list_head": "sha256:92eaba4ff4e3df9bbf1ead8834de292643a2f0b6f8b98a4cdc39d8cd119049dc",
+      "min_list_epoch": 2,
+      "must_cease_by_violations": 0,
+      "must_not_reappear_violations": 0,
+      "observed_window_end": "2026-12-18T09:00:00Z",
+      "observed_window_start": "2026-12-18T08:00:00Z",
+      "rollback_protected": true,
+      "status": "compliant",
+      "target_snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "schema": "evidence/1",
+    "subject": {
+      "id": "checkout.total",
+      "scope": {
+        "domain": "checkout",
+        "environment": "ci",
+        "quantifier": "bounded"
+      },
+      "snapshot": "git:sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid_until": "2026-12-25T10:00:00Z"
+  },
+  "fixture_kind": "evidence_v1_with_native",
+  "id": "sha256:fde84aca8d938c4083d9c44fc0398d1a4e88986d1d6568237de411ed71182872",
+  "native_files": {
+    "inventory": "{\"fixture\":\"tombstone-inventory\"}",
+    "list": "{\"fixture\":\"tombstone-list\"}",
+    "verdict": "{\"fixture\":\"tombstone-verdict\"}"
+  },
+  "producer": "drift",
+  "producer_version": "0.16.2"
+}

@@ -1,9 +1,9 @@
-"""Import a Riskweir Enterprise carrier without acquiring issuer trust."""
+"""Import a Riskweir carrier (Free advisory or Enterprise) without acquiring issuer trust."""
 
 from . import AdapterError, _native_base_dir, _native_path, _read_regular_bytes, build_carrier, require_adapter_enabled, signing_payloads_for
 from ..envelope import validate_envelope
 from ..jcs import jcs_bytes, load_strict_json
-from ..riskweir import PROFILE, native_problem, sequential_obligation
+from ..riskweir import PROFILE, native_problem, scope_summary, sequential_obligation
 from ..trust import MAX_SIGNATURE_BYTES, verify_artifacts
 
 
@@ -45,15 +45,24 @@ def ingest_riskweir_evidence(path, *, verdict=None, policy=None, ledger=None, ch
             runner_attested=False, trust=None,
         )
     except ValueError as exc:
-        return _result([], {}, [str(exc)], "quarantined")
+        return _result([], {}, {}, [str(exc)], "quarantined")
     if not paths:
         reasons.append("native_artifacts_unbound")
-    return _result([carrier], {carrier["id"]: sequential_obligation(body)}, reasons, "advisory")
+    if body["result"].get("advisory") is True and "producer_advisory_only" not in reasons:
+        reasons.append("producer_advisory_only")
+    return _result(
+        [carrier],
+        {carrier["id"]: sequential_obligation(body)},
+        {carrier["id"]: scope_summary(body)},
+        reasons,
+        "advisory",
+    )
 
 
-def _result(carriers, obligations, reasons, classification):
+def _result(carriers, obligations, scopes, reasons, classification):
     return {
         "adapter": "riskweir_evidence", "mode": "shadow_read_only", "classification": classification,
         "receipts": carriers, "reasons": reasons, "sequential_obligations": obligations,
+        "scope_summaries": scopes,
         "signing_payloads": signing_payloads_for(carriers), "owner_decision": None, "action_authority": "none",
     }

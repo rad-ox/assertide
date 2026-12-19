@@ -1,0 +1,175 @@
+{
+  "consumer": {
+    "tool": "assertide",
+    "version": "0.3.0"
+  },
+  "fixtures": {
+    "bom_coherence_v1.json": "sha256:4fecc14060a134a624f04048a7fceb0478067f71185ae299ca47627c185c2b12",
+    "countergreen_replay_v1.json": "sha256:68749d732f3cde208261f0c22d6eed05c3322a93bb6fa2e48e2033d446172d05",
+    "countergreen_replay_v2.json": "sha256:e3ef41051080da34a93692dc1bb9c7a305b5dce9f426a73f7d512b38d1ad8028",
+    "drift_challenge_v1.json": "sha256:00b4a5079ce347bb3338e801b70937291497859c23301b7b685dd36c4209a3aa",
+    "drift_gate_v1.json": "sha256:ae9a648862ae28b6f1d9138a2878455ca742bed57fad60e2e6a97a1745d05a93",
+    "drift_tombstone_v1.json": "sha256:5bd76b3a9e1d2a3a7638caff2901792935545b5dad0890339d049217d7692147",
+    "gh_attestation_build_only_v1.json": "sha256:f6a47927a4d2bb2e609f339ce0eefd2b0e145406c6cac607fe884b3f75fbbbca",
+    "keelpin_compat_v1_cargo.json": "sha256:f055c54bc4a17236a7440e7e1ee82ac8a0b1d22801730cc6ba01c0da6acdb42d",
+    "keelpin_compat_v1_cli.json": "sha256:6e7684e3982d2b165e80709cdf446472740318548f764e36786de34fcab81d60",
+    "keelpin_compat_v1_node.json": "sha256:c45bfacc95b26e406cda4694f93302e63c3385a1b4857a7b9b9e95bc910e68ec",
+    "keelpin_compat_v1_python.json": "sha256:3c5889e1748e010fb4ffc5cd67e5c25aadd51229dc2d006bf69ee700685bc950",
+    "keelpin_compat_v2_cargo.json": "sha256:e5c1a9fd2cae07c3d4ff1c4ff2403d994039b2e9327f223cf540e754b430f902",
+    "keelpin_compat_v2_cli.json": "sha256:5153f3ba78fd391ab2b3e06cad34221cb3e1f99a793db1cd309394680eaeb1d2",
+    "keelpin_compat_v2_node.json": "sha256:47ee3cb9929e9b71ca218de74ba7de97e40363b0d174abb893c2ffae639e0af1",
+    "keelpin_compat_v2_set_a.json": "sha256:1f8ac512de29eed59399ca5ceeb03e3f3de70f8f3dc6e41b7217b764879698a4",
+    "keelpin_compat_v2_set_ab_modified.json": "sha256:1bbf937fb2ab25c4e5010582122e5a688019cf74209af3288da4dbac40893982",
+    "keelpin_compat_v2_set_b.json": "sha256:21af733581a48a1143fdaa483c0d02fe2e4d8ea71e4f4a0b59e47cbfc20c85bb",
+    "riskweir_sequential_v1.json": "sha256:64c7dbbca8b87d44448f12aa960cda744f1497e26ca7b83d22fba844dc65abb7",
+    "tarebeam_eval_v1.json": "sha256:b4656a5235e2ca6830ba0a7a3e4f6e16fcf5ac371147b52d42b33727cc8c1504"
+  },
+  "invariants": {
+    "action_authority": "none",
+    "owner_decision": null,
+    "runtime": "python-3.11-stdlib-only"
+  },
+  "rows": [
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Free advisory JSONL (custody: none) -> defer; Enterprise sshsig -> allow",
+      "fixtures": [
+        "drift_gate_v1.json"
+      ],
+      "producer": "drift",
+      "producer_versions": "v0.15.0 / v0.16.2",
+      "profile": "drift.gate@1",
+      "row_id": "drift-gate-v1",
+      "supported_claims": "task_completed, tests_passed, fix_verified_for_scope (tested_cases/bounded; universal only if scope_restricted != true)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> defer; Enterprise sshsig -> allow",
+      "fixtures": [
+        "drift_challenge_v1.json"
+      ],
+      "producer": "drift",
+      "producer_versions": "v0.15.0 / v0.16.2",
+      "profile": "drift.challenge@1",
+      "row_id": "drift-challenge-v1",
+      "supported_claims": "task_completed (drift.challenge:<behavior>, bounded; fixed-artifact challenge only)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> defer; Enterprise sshsig -> allow",
+      "fixtures": [
+        "drift_tombstone_v1.json"
+      ],
+      "producer": "drift",
+      "producer_versions": "v0.15.0 / v0.16.2",
+      "profile": "drift.tombstone@1",
+      "row_id": "drift-tombstone-v1",
+      "supported_claims": "task_completed (drift.tombstone:<env>, bounded; temporal rollout constraints only)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> ignored; Enterprise sshsig -> contests task_completed (not tests_passed)",
+      "fixtures": [
+        "countergreen_replay_v1.json"
+      ],
+      "producer": "countergreen",
+      "producer_versions": "v0.3.0 (legacy pair)",
+      "profile": "countergreen.replay@1",
+      "row_id": "countergreen-replay-v1",
+      "supported_claims": "Contests/qualifies task_completed & fix_verified_for_scope (tested_cases/bounded); never discharges obligations; owner_decision: null"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> ignored; Enterprise sshsig -> contests task_completed (not tests_passed)",
+      "fixtures": [
+        "countergreen_replay_v2.json"
+      ],
+      "producer": "countergreen",
+      "producer_versions": "v0.3.0 (witness/2)",
+      "profile": "countergreen.replay@2",
+      "row_id": "countergreen-replay-v2",
+      "supported_claims": "Contests/qualifies task_completed & fix_verified_for_scope (tested_cases/bounded) with head_result/base_relation/positive_control; owner_decision: null"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Free advisory (custody: none) -> defer; Enterprise sshsig -> allow/deny",
+      "fixtures": [
+        "keelpin_compat_v1_python.json",
+        "keelpin_compat_v1_node.json",
+        "keelpin_compat_v1_cargo.json",
+        "keelpin_compat_v1_cli.json"
+      ],
+      "producer": "keelpin",
+      "producer_versions": "v0.2.0 (python, node, cargo, cli)",
+      "profile": "keelpin.compat@1",
+      "row_id": "keelpin-compat-v1",
+      "supported_claims": "dependency_compatible_for_scope (tested_cases only; exact locked compare/delete-check matrix; owner_decision: null)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Free advisory (custody: none) -> defer; Enterprise sshsig -> allow/deny",
+      "fixtures": [
+        "keelpin_compat_v2_set_a.json",
+        "keelpin_compat_v2_set_b.json",
+        "keelpin_compat_v2_set_ab_modified.json",
+        "keelpin_compat_v2_node.json",
+        "keelpin_compat_v2_cargo.json",
+        "keelpin_compat_v2_cli.json"
+      ],
+      "producer": "keelpin",
+      "producer_versions": "v0.2.0 (python, node, cargo, cli)",
+      "profile": "keelpin.compat@2",
+      "row_id": "keelpin-compat-v2",
+      "supported_claims": "workaround_removal_preserves_scope (tested_cases only; exact removal-set binding {A} vs {B} vs {A,B}; owner_decision: null)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Free advisory (custody: none) -> defer (producer_advisory_only); Enterprise sshsig -> allow/defer/deny",
+      "fixtures": [
+        "riskweir_sequential_v1.json"
+      ],
+      "producer": "riskweir",
+      "producer_versions": "v0.2.0 (R1 M_null/M_fail)",
+      "profile": "riskweir.sequential@1",
+      "row_id": "riskweir-sequential-v1",
+      "supported_claims": "statistical_threshold_crossed_for_scope (statistical only; anchored checkpoint; all_attempted_units vs evaluable_responses_only; owner_decision: null)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Always advisory (advisory: true, owner_decision: null, action_authority: none)",
+      "fixtures": [
+        "tarebeam_eval_v1.json"
+      ],
+      "producer": "tarebeam",
+      "producer_versions": "v0.5.0",
+      "profile": "tarebeam.eval@1",
+      "row_id": "tarebeam-eval-v1",
+      "supported_claims": "Advisory bounded (runner, model) evaluation only; trace_integrity != label_reliability; never promoted to allow"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> defer; Enterprise sshsig -> covers build_provenance only (leaves suite_tests open)",
+      "fixtures": [
+        "gh_attestation_build_only_v1.json"
+      ],
+      "producer": "github_artifact_attestation",
+      "producer_versions": "SLSA v1 / gh attestation verify",
+      "profile": "ci.gh_attestation@1",
+      "row_id": "github-artifact-attestation-v1",
+      "supported_claims": "build_provenance ONLY (build-only provenance; NEVER satisfies tests_passed/suite_tests or DRIFT obligations alone)"
+    },
+    {
+      "consumer": "assertide v0.3.0",
+      "custody_boundary": "Unsigned advisory -> defer; Enterprise sshsig -> covers bom_coherence only (leaves suite_tests/build_provenance open)",
+      "fixtures": [
+        "bom_coherence_v1.json"
+      ],
+      "producer": "release_bom",
+      "producer_versions": "offline BOM + SHA256SUMS",
+      "profile": "ci.bom_coherence@1",
+      "row_id": "bom-coherence-v1",
+      "supported_claims": "bom_coherence ONLY (manifest-to-artifact, commit, and checksums consistency; NEVER satisfies suite_tests, DRIFT, or build_provenance)"
+    }
+  ],
+  "schema": "assertide.compat_matrix/1"
+}
